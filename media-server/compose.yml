@@ -1,3 +1,6 @@
+# Each service gets only the variables it reads. Bare names are filled in by
+# Compose from the decrypted .env that homelab_compose passes with --env-file
+# (scripts/lib/compose-env.sh); a name missing there is left out, not set empty.
 services:
   qbittorrent:
     image: ghcr.io/hotio/qbittorrent:release-5.3.1
@@ -10,9 +13,10 @@ services:
       - net.ipv6.conf.all.disable_ipv6=1
     devices:
       - /dev/net/tun:/dev/net/tun
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
     environment:
+      - PUID
+      - PGID
+      - TZ
       - WEBUI_PORTS=8080/tcp,8080/udp
       - VPN_ENABLED=true
       - VPN_CONF=wg0
@@ -43,8 +47,10 @@ services:
   sonarr:
     image: ghcr.io/hotio/sonarr:release-4.0.20.3014
     container_name: sonarr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    environment:
+      - PUID
+      - PGID
+      - TZ
     volumes:
       - ${DOCKER_DATA}/sonarr:/config
       - ${MEDIA_PATH}:/data
@@ -69,8 +75,10 @@ services:
   sonarr-anime:
     image: ghcr.io/hotio/sonarr:release-4.0.20.3014
     container_name: sonarr-anime
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    environment:
+      - PUID
+      - PGID
+      - TZ
     volumes:
       - ${DOCKER_DATA}/sonarr-anime:/config
       - ${MEDIA_PATH}:/data
@@ -95,8 +103,10 @@ services:
   radarr:
     image: ghcr.io/hotio/radarr:release-7.0.3.10918
     container_name: radarr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    environment:
+      - PUID
+      - PGID
+      - TZ
     volumes:
       - ${DOCKER_DATA}/radarr:/config
       - ${MEDIA_PATH}:/data
@@ -121,9 +131,10 @@ services:
   prowlarr:
     image: ghcr.io/hotio/prowlarr:release-3.1.0.5799
     container_name: prowlarr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
     environment:
+      - PUID
+      - PGID
+      - TZ
       - UMASK=002
     volumes:
       - ${DOCKER_DATA}/prowlarr:/config
@@ -146,9 +157,8 @@ services:
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
     container_name: flaresolverr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
     environment:
+      - TZ
       - LOG_LEVEL=info
       - LOG_HTML=false
       - CAPTCHA_SOLVER=none
@@ -167,9 +177,10 @@ services:
   pulsarr:
     image: lakker/pulsarr:1.2.0
     container_name: pulsarr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
     environment:
+      - PUID
+      - PGID
+      - TZ
       - baseUrl=http://pulsarr
       - port=3003
       - listenPort=3003
@@ -198,9 +209,11 @@ services:
   plex:
     image: lscr.io/linuxserver/plex:1.43.6
     container_name: plex
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
     environment:
+      - PUID
+      - PGID
+      - TZ
+      - PLEX_CLAIM
       - VERSION=docker
     devices:
       - /dev/dri:/dev/dri # GPU for VA-API hardware acceleration
@@ -232,8 +245,10 @@ services:
   bazarr:
     image: ghcr.io/hotio/bazarr:release-1.6.2
     container_name: bazarr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    environment:
+      - PUID
+      - PGID
+      - TZ
     volumes:
       - ${DOCKER_DATA}/bazarr:/config
       - ${MEDIA_PATH}:/data
@@ -258,14 +273,16 @@ services:
   tautulli:
     image: lscr.io/linuxserver/tautulli:2.19.1
     container_name: tautulli
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
-    # Talk to Plex directly instead of through the public stream URL and the VPS.
-    # TAUTULLI_* env vars override config.ini. With PMS_SSL=0, Tautulli uses
-    # http://PMS_IP:PMS_PORT as-is and skips the plex.tv lookup that used to pick
-    # https://stream.home-server.me. It logs a "set by environment variable"
-    # warning for these keys on each 12-hourly URL refresh; that's expected.
     environment:
+      - PUID
+      - PGID
+      - TZ
+      - TAUTULLI_API_KEY # Tautulli reads TAUTULLI_<SETTING> over config.ini (see README)
+      # Talk to Plex directly instead of through the public stream URL and the VPS.
+      # TAUTULLI_* env vars override config.ini. With PMS_SSL=0, Tautulli uses
+      # http://PMS_IP:PMS_PORT as-is and skips the plex.tv lookup that used to pick
+      # https://stream.home-server.me. It logs a "set by environment variable"
+      # warning for these keys on each 12-hourly URL refresh; that's expected.
       - TAUTULLI_PMS_IP=plex
       - TAUTULLI_PMS_PORT=32400
       - TAUTULLI_PMS_SSL=0
@@ -387,8 +404,8 @@ services:
   configarr:
     image: ghcr.io/raydak-labs/configarr:1.41.1
     container_name: configarr
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    # No environment: API keys come from configarr/secrets.yml, and the weekly
+    # sync (sync-configarr.yml) runs plain `docker compose run` without the env file.
     volumes:
       - ./configarr:/app/config:ro # Config files (config.yml, secrets.yml)
       - ${DOCKER_DATA}/configarr/repos:/app/repos # Cache for TRaSH-Guides/Recyclarr repos
@@ -403,8 +420,11 @@ services:
   newt:
     image: fosrl/newt:1.20.1
     container_name: newt
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    environment:
+      - TZ
+      - PANGOLIN_ENDPOINT
+      - NEWT_ID
+      - NEWT_SECRET
     networks:
       - media-net
     extra_hosts:
