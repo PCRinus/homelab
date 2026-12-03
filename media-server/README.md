@@ -179,6 +179,31 @@ To set up:
 4. Choose a Netherlands P2P server
 5. Save the config to `/home/mircea/docker/qbittorrent/wireguard/wg0.conf`
 
+### Rotating the WireGuard key
+
+Proton WireGuard keys expire; the dashboard shows the date next to each key. An expired key still completes the WireGuard handshake, but Proton stops forwarding its traffic, so qBittorrent fails its startup connectivity test (`[ERR] [VPN] [IPV4] IP lookup failed!`) and restarts in a loop. Gatus check **qBittorrent VPN Key Expiry** posts to Discord daily from 21 days before the date set in `monitoring/compose.yml`.
+
+Current key: `homelab-qbittorrent`, server NL#638, expires **2027-12-03**.
+
+1. In the Proton dashboard, create a new WireGuard config as above, and note its expiry date.
+2. Remove the IPv6 parts, since the container disables IPv6: keep only the IPv4 entries on `Address`, `DNS` and `AllowedIPs` (`0.0.0.0/0`), and delete the commented IPv6 `Endpoint`.
+3. Install it and restart:
+   ```bash
+   cp wg0.conf /home/mircea/docker/qbittorrent/wireguard/wg0.conf
+   chmod 600 /home/mircea/docker/qbittorrent/wireguard/wg0.conf
+   docker restart qbittorrent
+   docker logs -f qbittorrent   # wait for "Forwarded port [...] is open"
+   docker exec qbittorrent curl -s ifconfig.me   # must be a Proton IP
+   ```
+4. Update the encrypted backup. Encrypt only this file, because `scripts/secrets.sh encrypt` re-encrypts every secret:
+   ```bash
+   cp /home/mircea/docker/qbittorrent/wireguard/wg0.conf media-server/wg0.conf
+   age --encrypt --recipient "$(grep -oE 'age1[0-9a-z]+' .sops.yaml | head -1)" \
+     --output media-server/wg0.conf.enc media-server/wg0.conf
+   ```
+5. Set the new date in `EXPIRES_QBITTORRENT_WIREGUARD` (`expiry-monitor` in `monitoring/compose.yml`) and on the "Current key" line above, then commit. Deploying the monitoring stack clears the Gatus alert.
+6. Delete the old key in the Proton dashboard.
+
 ### Checking VPN Status
 
 ```bash
