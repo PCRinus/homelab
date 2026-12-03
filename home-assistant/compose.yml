@@ -21,6 +21,7 @@ services:
       - ./scenes.yaml:/config/scenes.yaml
       - ./secrets.yaml:/config/secrets.yaml
       - ./trusted_proxies.yaml:/config/trusted_proxies.yaml
+      - ./www/glow-home:/config/www/glow-home:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8123/manifest.json"]
