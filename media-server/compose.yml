@@ -458,9 +458,14 @@ services:
     container_name: checkrr-report
     init: true
     entrypoint: ["python3", "-u", "/app/report.py"]
-    env_file:
-      - ${HOMELAB_RUNTIME_ENV_FILE:-../.env}
+    # Only what report.py reads. Bare names come from the --env-file that
+    # homelab_compose passes, and are left out when unset.
     environment:
+      - TZ
+      - CHECKRR_DISCORD_WEBHOOK_URL
+      - GATUS_DISCORD_WEBHOOK_URL
+      - DISCORD_WEBHOOK_URL
+      - CHECKRR_DISCORD_MENTION
       - CHECKRR_URL=http://checkrr:8585
       - CHECKRR_UI_URL=http://homelab:8585
     volumes:
