@@ -50,7 +50,7 @@ const ROOMS = {
       ["scene.birou_relax", "Relaxare", "#ffc27a", "#f08a4b"],
       ["scene.birou_bahrain", "Bahrain", "#ff9a8b", "#9d8cff"],
     ],
-    cards: ["climate", "printer"],
+    cards: ["vacuum", "climate", "printer"],
   },
   dormitor: {
     name: "Dormitor",
@@ -68,15 +68,17 @@ const ROOMS = {
     scenes: [],
     cards: ["overview"],
   },
+  // Opened from the vacuum card, so it has no tab.
   aspirator: {
     name: "Aspirator",
-    icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM4 8h16M12 12a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
+    details: true,
     lights: [],
     scenes: [],
-    cards: ["vacuumRooms", "vacuumSettings", "vacuumDock", "vacuumParts", "vacuumStart"],
+    cards: ["vacuumRooms", "vacuumSettings", "vacuumDock", "vacuumParts"],
     glow: [[74, 136, 150, 0.5], [70, 92, 150, 0.42]],
   },
 };
+const TABS = Object.entries(ROOMS).filter(([, room]) => !room.details);
 
 // The robot's rooms, listed top to bottom as on its map: [segment id, name,
 // colour on the map image]. The ids change if the rooms are redrawn in the
@@ -96,6 +98,14 @@ const MAP_SCALE = 4; // image pixels per map cell
 
 // Home Assistant can't set or read the robot's other water levels.
 const WATER_LEVELS = [["slight", "Puțină"], ["gentle", "Medie"], ["moderate", "Multă"]];
+
+// One-tap cleans: [what, how, cleaning mode, segment ids or none for everything].
+const PRESETS = [
+  ["Toată casa", "Aspiră", "vacuum", []],
+  ["Toată casa", "Aspiră și mop", "vac_and_mop", []],
+  ["Bucătărie", "Aspiră și mop", "vac_and_mop", [3]],
+  ["Birou", "Aspiră", "vacuum", [1]],
+];
 
 const ROBOT_STATUS = {
   charging: "La bază", charging_complete: "La bază", cleaning: "Curăță", segment_cleaning: "Curăță", zoned_cleaning: "Curăță", spot_cleaning: "Curăță",
@@ -144,7 +154,7 @@ const STYLE = `
 .scrim { position: absolute; inset: 0; z-index: -1; background: linear-gradient(#14110f00 60px, #14110fa6 300px, #14110f 560px); }
 .page {
   display: flex; flex-direction: column; gap: 10px; max-width: 480px; margin: 0 auto;
-  min-height: inherit; padding: 16px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  min-height: inherit; padding: 16px 16px 0;
 }
 header { margin-top: auto; padding: 0 4px; text-shadow: 0 1px 14px #0008; }
 h1 { margin: 0; font-size: 46px; line-height: 50px; font-weight: 700; letter-spacing: -.025em; }
@@ -203,13 +213,21 @@ input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: #f7f2ea;
 .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .actions button { min-height: 48px; padding: 4px 8px; border-radius: 18px; background: #ffffff1a; font-size: 14px; font-weight: 600; }
 .actions button[aria-pressed=true] { background: #f7f2ea; color: #1c1713; }
-.start { position: sticky; bottom: calc(82px + env(safe-area-inset-bottom, 0px)); z-index: 2; display: flex; gap: 8px; }
-.start::before { content: ""; position: absolute; inset: -22px -16px -100px; z-index: -1; background: linear-gradient(#14110f00, #14110f 22px); pointer-events: none; }
+.start { display: flex; gap: 8px; }
+.start[hidden] { display: none; }
 .start .pill { height: 56px; background: #ffc27a; color: #2a1a08; }
 .start .plain { background: #3a342f; color: #f7f2ea; }
 .start [hidden] { display: none; }
-nav { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 5px; border: 1px solid #ffffff1c; border-radius: 32px; background: #120f0d; }
-nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 52px; border-radius: 26px; font-size: 11.500px; font-weight: 600; color: #e3dacd; }
+footer { position: sticky; bottom: 0; z-index: 2; margin: -10px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(#14110f00, #14110f 14px); }
+.back { display: flex; align-items: center; gap: 12px; }
+.back .round { width: 44px; height: 44px; display: grid; place-items: center; }
+.more { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; }
+.more b { display: block; font-size: 18px; line-height: 24px; }
+.more .go-on { display: flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 600; }
+.actions[hidden] { display: none; }
+.actions span { display: block; font-size: 13px; font-weight: 400; color: #d8cec1; }
+nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 5px; border: 1px solid #ffffff1c; border-radius: 32px; background: #120f0d; }
+nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 52px; border-radius: 26px; font-size: 12px; font-weight: 600; color: #e3dacd; }
 nav button[aria-pressed=true] { background: #f7f2ea; color: #1c1713; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
@@ -248,6 +266,16 @@ class GlowHomeCard extends HTMLElement {
     this._timers = {};
     this._segments = new Set();
     this._passes = 1;
+  }
+
+  connectedCallback() {
+    // The phone's back button closes the details page.
+    this._onBack = () => ROOMS[this._room]?.details && this._show(this._from);
+    window.addEventListener("popstate", this._onBack);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("popstate", this._onBack);
   }
 
   setConfig(config) {
@@ -321,7 +349,7 @@ class GlowHomeCard extends HTMLElement {
     } catch {
       // Storage can be blocked; the first room is a fine default.
     }
-    this._room = this._config?.room ?? (ROOMS[saved] ? saved : "living");
+    this._room = this._config?.room ?? (TABS.some(([key]) => key === saved) ? saved : "living");
     this._glow = h("div", { class: "glow" });
     this._page = h("div", { class: "page" });
     this.shadowRoot.append(
@@ -331,14 +359,21 @@ class GlowHomeCard extends HTMLElement {
     this._show(this._room);
   }
 
+  _openDetails(key) {
+    this._from = this._room;
+    history.pushState({ ...history.state, glowHome: key }, "");
+    this._show(key);
+  }
+
   _show(key) {
+    const room = ROOMS[key];
     this._room = key;
     try {
-      localStorage.setItem(ROOM_KEY, key);
+      if (!room.details) localStorage.setItem(ROOM_KEY, key);
     } catch {
       // See _build.
     }
-    const room = ROOMS[key];
+    window.scrollTo(0, 0);
     this._updates = [];
     const summary = h("p");
     this._updates.push(() => setText(summary, this._summary(key)));
@@ -349,26 +384,37 @@ class GlowHomeCard extends HTMLElement {
       dehumidifier: () => this._dehumidifier(),
       laundry: () => h("div", { class: "two" }, ...LAUNDRY.map((x) => this._drum(...x))),
       overview: () => this._overview(),
+      vacuum: () => this._vacuum(),
       vacuumRooms: () => this._vacuumRooms(),
       vacuumSettings: () => this._vacuumSettings(),
       vacuumDock: () => this._vacuumDock(),
       vacuumParts: () => this._vacuumParts(),
-      vacuumStart: () => this._vacuumStart(),
     };
     this._page.replaceChildren(
-      h("header", {}, h("h1", {}, room.name), summary),
+      h(
+        "header",
+        {},
+        room.details
+          ? h("div", { class: "back" }, h("button", { class: "round", "aria-label": "Înapoi", onclick: () => history.back() }, icon("M15 5l-7 7 7 7")), h("h1", {}, room.name))
+          : h("h1", {}, room.name),
+        summary,
+      ),
       ...(room.scenes.length ? [this._scenes(room)] : []),
       ...(room.lights.length ? [this._lights(key)] : []),
       ...room.cards.map((c) => cards[c]()),
-      h(
-        "nav",
-        { "aria-label": "Camere" },
-        ...Object.entries(ROOMS).map(([k, r]) =>
-          h("button", { "aria-pressed": String(k === key), onclick: () => this._show(k) }, icon(r.icon), h("span", {}, r.name)),
-        ),
-      ),
+      h("footer", {}, room.details ? this._vacuumStart() : this._nav(key)),
     );
     this._refresh();
+  }
+
+  _nav(current) {
+    return h(
+      "nav",
+      { "aria-label": "Camere" },
+      ...TABS.map(([key, room]) =>
+        h("button", { "aria-pressed": String(key === current), onclick: () => this._show(key) }, icon(room.icon), h("span", {}, room.name)),
+      ),
+    );
   }
 
   _refresh() {
@@ -764,7 +810,7 @@ class GlowHomeCard extends HTMLElement {
   _vacuumRow() {
     const status = h("span");
     this._updates.push(() => setText(status, this._robotSummary()));
-    return h("div", {}, h("button", { class: "go", onclick: () => this._show("aspirator") }, ROOMS.aspirator.name, status));
+    return h("div", {}, h("button", { class: "go", onclick: () => this._openDetails("aspirator") }, ROOMS.aspirator.name, status));
   }
 
   /** "idle", "cleaning", "paused" or "returning". */
@@ -1054,36 +1100,94 @@ class GlowHomeCard extends HTMLElement {
     );
   }
 
+  /** Clean these rooms, or everything when there are none. */
+  _clean(rooms, repeat = 1) {
+    this._hold("starting", true, 15000);
+    if (!rooms.length && repeat === 1) return this._call("vacuum", "start", { entity_id: VACUUM });
+    const segments = rooms.length ? rooms : SEGMENTS.map(([id]) => id);
+    return this._call("vacuum", "send_command", { entity_id: VACUUM, command: "app_segment_clean", params: [{ segments, repeat }] });
+  }
+
+  async _runPreset(mode, rooms) {
+    this._hold("starting", true, 15000);
+    if (this._cleaningMode() !== mode) await this._setCleaningMode(mode);
+    return this._clean(rooms);
+  }
+
+  _canStart() {
+    return !missing(this._s(VACUUM)) && !this._held.starting;
+  }
+
+  /** Pause, continue and dock, shown only while the robot is out. */
+  _robotControls() {
+    const services = { cleaning: "pause", paused: "start", returning: "stop" };
+    const main = h("button", { class: "pill grow", onclick: () => this._call("vacuum", services[this._robotPhase()], { entity_id: VACUUM }) });
+    const dock = h("button", { class: "pill plain grow", onclick: () => this._call("vacuum", "return_to_base", { entity_id: VACUUM }) }, "La bază");
+    const row = h("div", { class: "start" }, main, dock);
+    this._updates.push(() => {
+      const phase = this._robotPhase();
+      row.hidden = phase === "idle";
+      setText(main, { cleaning: "Pauză", paused: "Continuă", returning: "Oprește" }[phase] ?? "");
+      dock.hidden = phase === "returning";
+    });
+    return row;
+  }
+
+  _vacuum() {
+    const art = svg(72, 104, '<circle cx="52" cy="52" r="49" fill="#e9e6e1"/><path d="M8 34a48 48 0 0 1 88 0" fill="none" stroke="#b9b4ab" stroke-width="5"/><circle cx="52" cy="66" r="17" fill="#d3cec5"/><circle cx="52" cy="66" r="10" fill="#f7f5f1"/><path class="led" d="M44 24h16" stroke-width="5" stroke-linecap="round"/>');
+    const led = art.querySelector(".led");
+    const status = h("span", { class: "sub" });
+    const presets = h(
+      "div",
+      { class: "actions" },
+      ...PRESETS.map(([what, how, mode, rooms]) => {
+        const el = h("button", { onclick: () => this._runPreset(mode, rooms) }, what, h("span", {}, how));
+        this._updates.push(() => (el.disabled = !this._canStart()));
+        return el;
+      }),
+    );
+    this._updates.push(() => {
+      const idle = this._robotPhase() === "idle";
+      const alert = this._robotAlert();
+      setText(status, alert || (idle && this._held.starting ? "Pornește…" : this._robotSummary()));
+      status.classList.toggle("alert", Boolean(alert));
+      presets.hidden = !idle;
+      led.setAttribute("stroke", idle ? "#8f897f" : "#3f8fe0");
+    });
+    return h(
+      "section",
+      { class: "card stack", style: "gap:12px" },
+      h(
+        "button",
+        { class: "more", onclick: () => this._openDetails("aspirator") },
+        art,
+        h("span", { class: "grow" }, h("b", {}, "Aspirator"), status),
+        h("span", { class: "go-on" }, "Opțiuni", icon("M9 5l7 7-7 7", 18)),
+      ),
+      presets,
+      this._robotControls(),
+    );
+  }
+
   _vacuumStart() {
-    const vacuum = (service) => () => this._call("vacuum", service, { entity_id: VACUUM });
     const start = h("button", {
       class: "pill grow",
       onclick: () => {
-        const phase = this._robotPhase();
-        if (phase === "cleaning") return vacuum("pause")();
-        if (phase === "paused") return vacuum("start")();
-        if (phase === "returning") return vacuum("stop")();
         const rooms = [...this._segments];
+        const passes = this._passes;
         this._segments.clear();
-        this._hold("starting", true, 15000);
-        if (!rooms.length && this._passes === 1) return vacuum("start")();
-        const segments = rooms.length ? rooms : SEGMENTS.map(([id]) => id);
-        const repeat = this._passes;
         this._passes = 1;
-        return this._call("vacuum", "send_command", { entity_id: VACUUM, command: "app_segment_clean", params: [{ segments, repeat }] });
+        this._clean(rooms, passes);
       },
     });
-    const dock = h("button", { class: "pill plain grow", onclick: vacuum("return_to_base") }, "La bază");
+    const row = h("div", { class: "start" }, start);
     this._updates.push(() => {
-      const phase = this._robotPhase();
       const n = this._segments.size;
-      const starting = phase === "idle" && this._held.starting;
-      const idle = starting ? "Pornește…" : n ? `Curăță ${plural(n, "cameră", "camere")}` : "Curăță toată casa";
-      setText(start, { idle, cleaning: "Pauză", paused: "Continuă", returning: "Oprește" }[phase]);
-      start.disabled = missing(this._s(VACUUM)) || Boolean(starting);
-      dock.hidden = phase !== "cleaning" && phase !== "paused";
+      row.hidden = this._robotPhase() !== "idle";
+      start.disabled = !this._canStart();
+      setText(start, this._held.starting ? "Pornește…" : n ? `Curăță ${plural(n, "cameră", "camere")}` : "Curăță toată casa");
     });
-    return h("div", { class: "start" }, start, dock);
+    return h("div", {}, row, this._robotControls());
   }
 }
 
