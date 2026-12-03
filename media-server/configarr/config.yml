@@ -89,11 +89,47 @@ sonarr:
       - template: sonarr-v4-quality-profile-anime
       - template: sonarr-v4-custom-formats-anime
 
+    # Anime series use "Bluray-1080p - Anime": TRaSH's anime profile and custom
+    # formats (release-group tiers, versions, streaming sources) without the
+    # Remux quality. Remux episodes averaged 7.5 GB against 2.1 GB for Blu-ray
+    # encodes and 1.1 GB for WEB, and 201 of them took 1.5 TB (Dec 2026).
+    # The TRaSH "Remux-1080p - Anime" profile stays defined but unassigned.
+    cloneQualityProfiles:
+      - from: Remux-1080p - Anime
+        to: Bluray-1080p - Anime
+
     # TRaSH requires 100 (a tiered release group). 1 also accepts untiered groups
     # as long as the release has a streaming-source or version tag.
     quality_profiles:
       - name: Remux-1080p - Anime
         min_format_score: 1
+      - name: Bluray-1080p - Anime
+        min_format_score: 1
+        upgrade:
+          allowed: true
+          until_quality: Bluray-1080p
+          until_score: 10000
+        # Same order and groups as TRaSH's anime profile, minus Bluray-1080p Remux.
+        qualities:
+          - name: Bluray-1080p
+          - name: WEB 1080p
+            qualities:
+              - WEBDL-1080p
+              - WEBRip-1080p
+              - HDTV-1080p
+          - name: Bluray-720p
+          - name: WEB 720p
+            qualities:
+              - WEBDL-720p
+              - WEBRip-720p
+              - HDTV-720p
+          - name: Bluray-480p
+          - name: WEB 480p
+            qualities:
+              - WEBDL-480p
+              - WEBRip-480p
+          - name: DVD
+          - name: SDTV
 
 # ============================================================================
 # RADARR CONFIGURATION
