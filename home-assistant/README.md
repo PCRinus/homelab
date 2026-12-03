@@ -9,6 +9,7 @@ This directory contains version-controlled Home Assistant configuration files.
 - **`scripts.yaml`** - Scripts (read-write for UI editing)
 - **`scenes.yaml`** - Scenes (read-write for UI editing)
 - **`secrets.yaml.example`** - Template for secrets file
+- **`www/glow-home/`** - Custom card behind the Acasă phone dashboard
 
 ## Setup
 
@@ -43,6 +44,25 @@ This setup uses a **hybrid approach**:
   - Database (`home-assistant_v2.db`)
   - Cache and storage (`.storage/`, `.cache/`)
   - Runtime files
+
+## Acasă Dashboard
+
+`www/glow-home/glow-home-card.js` draws the whole phone dashboard: one page per room, with a background that follows the lamps. Rooms, entities and scenes are set in `ROOMS` at the top of the file.
+
+The dashboard itself lives in `.storage/`. To recreate it:
+
+1. Add `/local/glow-home/glow-home-card.js?v=1` as a JavaScript module under **Settings** → **Dashboards** → **Resources**.
+2. Create a dashboard with this configuration:
+   ```yaml
+   views:
+     - title: Acasă
+       path: acasa
+       type: panel
+       cards:
+         - type: custom:glow-home-card
+   ```
+
+Browsers cache the card for a month, so raise `v` in the resource URL after changing it.
 
 ## Installing HACS (Home Assistant Community Store)
 

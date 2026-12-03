@@ -10,6 +10,7 @@ on:
       - 'home-assistant/automations.yaml'
       - 'home-assistant/scripts.yaml'
       - 'home-assistant/scenes.yaml'
+      - 'home-assistant/www/**'
   workflow_dispatch:
 
 jobs:
