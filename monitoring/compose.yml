@@ -56,6 +56,47 @@ services:
     labels:
       - "dozzle.enable=true"
 
+  # Reports days left until credentials with a fixed expiry date run out, so
+  # Gatus can warn in Discord before they do. Each EXPIRES_<NAME>=YYYY-MM-DD
+  # is served at /cgi-bin/days?<name> (lower-case, dashes for underscores) as
+  # {"name":...,"expires":...,"days_left":N}. Update the date here whenever
+  # the credential is renewed; the deploy recreates the container.
+  expiry-monitor:
+    image: busybox:1.38
+    container_name: expiry-monitor
+    environment:
+      # Proton VPN WireGuard key "homelab-qbittorrent" (media-server/wg0.conf.enc).
+      # Renewal steps: media-server/README.md, "Rotating the WireGuard key".
+      EXPIRES_QBITTORRENT_WIREGUARD: "2027-12-03"
+    command:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /www/cgi-bin
+        cat > /www/cgi-bin/days <<'SCRIPT'
+        #!/bin/sh
+        fail() {
+          printf 'Status: 500\r\nContent-Type: application/json\r\n\r\n'
+          printf '{"error":"%s"}' "$$1"
+          exit 0
+        }
+        case "$$QUERY_STRING" in
+          ""|*[!a-z0-9-]*) fail "expected /cgi-bin/days?<name>" ;;
+        esac
+        VAR="EXPIRES_$$(echo "$$QUERY_STRING" | tr 'a-z-' 'A-Z_')"
+        eval "EXPIRES=\$${$$VAR:-}"
+        [ -n "$$EXPIRES" ] || fail "$$VAR is not set"
+        END=$$(date -u -d "$$EXPIRES" +%s 2>/dev/null) || fail "$$VAR is not a YYYY-MM-DD date"
+        DAYS=$$(( (END - $$(date -u +%s)) / 86400 ))
+        printf 'Content-Type: application/json\r\n\r\n'
+        printf '{"name":"%s","expires":"%s","days_left":%s}' "$$QUERY_STRING" "$$EXPIRES" "$$DAYS"
+        SCRIPT
+        chmod +x /www/cgi-bin/days
+        exec httpd -f -p 8888 -h /www
+    restart: unless-stopped
+    labels:
+      - "dozzle.enable=true"
+
   # Exposes host NIC link speed as HTTP endpoint for Gatus monitoring
   # Alerts if link drops below GbE (e.g., cable issue causing auto-negotiation to FE)
   link-speed-monitor:

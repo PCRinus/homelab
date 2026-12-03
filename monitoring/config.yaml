@@ -37,6 +37,22 @@ endpoints:
       - type: discord
         description: "qBittorrent is down, not responding, or VPN connection failed"
 
+  # Proton WireGuard keys stop forwarding traffic once they expire (the Dec 2026
+  # outage). Alerts daily from 21 days out; the date lives in expiry-monitor
+  # in monitoring/compose.yml.
+  - name: qBittorrent VPN Key Expiry
+    group: Media Server
+    url: "http://expiry-monitor:8888/cgi-bin/days?qbittorrent-wireguard"
+    interval: 6h
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].days_left > 21"
+    alerts:
+      - type: discord
+        description: "Proton WireGuard key for qBittorrent expires in under 3 weeks. Create a new config and follow Rotating the WireGuard key in media-server/README.md"
+        failure-threshold: 1
+        minimum-reminder-interval: 24h
+
   - name: Tautulli
     group: Media Server
     url: "http://tautulli:8181"
