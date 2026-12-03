@@ -122,10 +122,17 @@ def build_message(run, prev_ts, bad):
 
 
 def load_state():
+    """The last reported run's timestamp, or None if there's no usable state.
+
+    A state file that is valid JSON but holds something unexpected (edited by
+    hand, say) counts as no state, so the next poll sets a fresh baseline
+    instead of failing on parse_ts() every poll."""
     try:
         with open(STATE_FILE) as f:
-            return json.load(f).get("last_run")
-    except (OSError, ValueError):
+            last = json.load(f).get("last_run")
+        parse_ts(last)
+        return last
+    except (OSError, ValueError, AttributeError, TypeError):
         return None
 
 
