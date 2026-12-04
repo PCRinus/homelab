@@ -1,5 +1,6 @@
 /**
- * Glow: a phone dashboard with one page per room.
+ * Glow: a home dashboard. Phones get one page per room; wider screens show all
+ * the rooms side by side.
  *
  * The background takes the colour and brightness of the lamps that are on.
  * Rooms and entities are configured in ROOMS; see home-assistant/README.md.
@@ -9,6 +10,7 @@ const TV = "media_player.lg_webos_tv_oled55g43ls_deuqljp";
 const APPLE_TV = "media_player.living_room_living_room";
 const CLIMATE = "climate.birou_clima_briou_room_temperature";
 const DEHUMIDIFIER = "humidifier.dezumidificator";
+const DEHUMIDIFIER_PLUG = "switch.masuta_de_toaleta";
 const VACUUM = "vacuum.saros_20";
 const ROBOT = "saros_20"; // prefix of the vacuum's other entities
 const ROBOT_MAP = "image.saros_20_apartament_semenic_7a";
@@ -99,6 +101,8 @@ const MAP_SCALE = 4; // image pixels per map cell
 // Home Assistant can't set or read the robot's other water levels.
 const WATER_LEVELS = [["slight", "Puțină"], ["gentle", "Medie"], ["moderate", "Multă"]];
 
+const MODES = [["vacuum", "Aspiră"], ["vac_and_mop", "Aspiră și mop"], ["mop", "Doar mop"]];
+
 // One-tap cleans: [what, how, cleaning mode, segment ids or none for everything].
 const PRESETS = [
   ["Toată casa", "Aspiră", "vacuum", []],
@@ -125,10 +129,10 @@ const SOCKETS = [
   ["switch.unnamed_p300_smart_plug_1", "Buton"],
 ];
 
-// Status only: a tap must never cut the power in the middle of a cycle.
+// [power sensor, name, text while running, plug]
 const LAUNDRY = [
-  ["sensor.masina_de_spalat_current_consumption", "Mașină de spălat"],
-  ["sensor.uscator_rufe_current_consumption", "Uscător rufe"],
+  ["sensor.masina_de_spalat_current_consumption", "Mașină de spălat", "mașina de spălat merge", "switch.masina_de_spalat"],
+  ["sensor.uscator_rufe_current_consumption", "Uscător rufe", "uscătorul merge", "switch.uscator_rufe"],
 ];
 const RUNNING_WATTS = 5;
 
@@ -138,12 +142,14 @@ const WARM = [255, 190, 120];
 const ROOM_KEY = "glow-home-room";
 const NIGHT = [[92, 104, 150, 0.3], [110, 84, 130, 0.24]];
 const GLOW_SPOTS = ["88% 6%", "4% 34%", "62% 30%", "14% 2%"];
+const WIDE = 760; // from this width, all the rooms are shown at once
+const THREE_COLUMNS = 1060; // keep in step with the @container rule in STYLE
 
 const STYLE = `
 :host { display: block; }
 * { box-sizing: border-box; }
 .root {
-  position: relative; isolation: isolate; overflow: clip;
+  position: relative; isolation: isolate; overflow: clip; container-type: inline-size;
   min-height: calc(100vh - var(--header-height, 56px) - var(--safe-area-inset-top, 0px));
   min-height: calc(100dvh - var(--header-height, 56px) - var(--safe-area-inset-top, 0px));
   background: #14110f; color: #f7f2ea;
@@ -190,16 +196,20 @@ input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: #f7f2ea;
 .pill { min-width: 76px; height: 48px; padding: 0 16px; border-radius: 24px; background: #f7f2ea; color: #1c1713; font-size: 15px; font-weight: 600; }
 .round { flex: none; width: 48px; height: 48px; border-radius: 50%; background: #ffffff1f; font-size: 24px; font-weight: 500; }
 .small { width: 44px; height: 44px; font-size: 0; }
-.big { margin: 0; font-size: 44px; line-height: 48px; font-weight: 600; letter-spacing: -.03em; text-align: center; min-width: 96px; }
+.big { margin: 0; font-size: 38px; line-height: 48px; font-weight: 600; letter-spacing: -.03em; text-align: center; min-width: 92px; white-space: nowrap; }
 .sockets { display: flex; flex-direction: column; justify-content: space-between; flex: 1; }
 .sockets button { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 14px; font-weight: 500; }
-.drum { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 12px; text-align: center; }
+.plug { flex: none; display: grid; place-items: center; width: 44px; height: 44px; }
+.drum { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.drum .art svg { width: 84px; height: 84px; }
+.drum .plug { position: absolute; top: 11px; right: 11px; }
 .drum.on { background: #ece7df; color: #1c1713; border-color: transparent; }
 .drum.on .sub { color: #3f382f; }
 .rooms { display: flex; flex-direction: column; }
 .rooms > div { display: flex; align-items: center; min-height: 60px; gap: 8px; }
 .rooms > div + div { border-top: 1px solid #ffffff1c; }
 .rooms .go { flex: 1; min-height: 44px; text-align: left; font-size: 16px; font-weight: 600; }
+.rooms .text:only-child { padding: 0; }
 .rooms .go span { display: block; font-size: 14px; font-weight: 400; color: #d8cec1; }
 .plan { display: flex; gap: 14px; }
 .map { position: relative; flex: none; align-self: center; }
@@ -209,26 +219,60 @@ input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: #f7f2ea;
 .list button { flex: 1; min-height: 44px; padding: 0 12px; border-radius: 15px; background: #ffffff12; text-align: left; font-size: 14px; font-weight: 600; }
 .list button[aria-pressed=true] { background: #ffc27a; color: #2a1a08; }
 .set { display: grid; gap: 6px; }
-.set[hidden] { display: none; }
 .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .actions button { min-height: 48px; padding: 4px 8px; border-radius: 18px; background: #ffffff1a; font-size: 14px; font-weight: 600; }
 .actions button[aria-pressed=true] { background: #f7f2ea; color: #1c1713; }
 .start { display: flex; gap: 8px; }
-.start[hidden] { display: none; }
 .start .pill { height: 56px; background: #ffc27a; color: #2a1a08; }
 .start .plain { background: #3a342f; color: #f7f2ea; }
-.start [hidden] { display: none; }
+[hidden] { display: none !important; }
 footer { position: sticky; bottom: 0; z-index: 2; margin: -10px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(#14110f00, #14110f 14px); }
 .back { display: flex; align-items: center; gap: 12px; }
 .back .round { width: 44px; height: 44px; display: grid; place-items: center; }
 .more { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; }
 .more b { display: block; font-size: 18px; line-height: 24px; }
 .more .go-on { display: flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 600; }
-.actions[hidden] { display: none; }
 .actions span { display: block; font-size: 13px; font-weight: 400; color: #d8cec1; }
 nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 5px; border: 1px solid #ffffff1c; border-radius: 32px; background: #120f0d; }
 nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 52px; border-radius: 26px; font-size: 12px; font-weight: 600; color: #e3dacd; }
 nav button[aria-pressed=true] { background: #f7f2ea; color: #1c1713; }
+button:active:not(:disabled) { filter: brightness(.88); }
+@media (hover: hover) {
+  .scene:hover, .actions button:hover:not(:disabled), .list button:hover, .round:hover:not(:disabled), .more:hover .go-on, .text:hover, .seg button:hover:not([aria-pressed=true]) { filter: brightness(1.5); }
+  .pill:hover:not(:disabled) { filter: brightness(.94); }
+}
+
+/* All the rooms at once */
+.wide { max-width: 1640px; padding: 12px 24px 24px; gap: 8px; }
+.wide .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.wide .top p { margin: 0; font-size: 15px; font-weight: 500; }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.side { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.wide header { margin: 0; padding: 0; }
+.wide h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -.02em; }
+.wide .scenes { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
+.wide .scene { height: 36px; padding: 0 13px 0 6px; font-size: 13px; gap: 7px; }
+.wide .scene i { width: 24px; height: 24px; }
+.wide .lights { display: flex; flex-direction: column; flex: 1; }
+.wide .bars { flex: 1; }
+.wide .bar { flex: 1 0 112px; height: auto; }
+.wide .two:has(.drum) { grid-template-columns: minmax(0, 1fr); }
+.wide .drum { flex-direction: row; align-items: center; padding: 8px 14px; border-radius: 24px; }
+.wide .drum > div { flex: 1; }
+.wide .drum > .art { flex: none; }
+.wide .drum .art svg { width: 44px; height: 44px; }
+.wide .drum .plug { position: static; }
+.vacuum .map canvas { height: 212px; }
+.vacuum .plan .grow { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.vacuum .plan .actions { flex: 1; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.wide .vacuum .actions button { min-height: 44px; }
+@container (min-width: 1060px) {
+  .cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cols.vacuum-page { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .vacuum-page .map canvas { height: 420px; }
+  .side { grid-column: auto; display: flex; flex-direction: column; gap: 10px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
@@ -272,10 +316,16 @@ class GlowHomeCard extends HTMLElement {
     // The phone's back button closes the details page.
     this._onBack = () => ROOMS[this._room]?.details && this._show(this._from);
     window.addEventListener("popstate", this._onBack);
+    this._sizes = new ResizeObserver(() => {
+      if (!this._page || this._columns() === this._shown) return;
+      this._show(this._room);
+    });
+    this._sizes.observe(this);
   }
 
   disconnectedCallback() {
     window.removeEventListener("popstate", this._onBack);
+    this._sizes.disconnect();
   }
 
   setConfig(config) {
@@ -359,6 +409,12 @@ class GlowHomeCard extends HTMLElement {
     this._show(this._room);
   }
 
+  _columns() {
+    const width = this.clientWidth || window.innerWidth;
+    if (width < WIDE) return 1;
+    return width < THREE_COLUMNS ? 2 : 3;
+  }
+
   _openDetails(key) {
     this._from = this._room;
     history.pushState({ ...history.state, glowHome: key }, "");
@@ -375,8 +431,33 @@ class GlowHomeCard extends HTMLElement {
     }
     window.scrollTo(0, 0);
     this._updates = [];
+    this._shown = this._columns();
+    const wide = this._shown > 1;
+    this._page.className = wide ? "page wide" : "page";
+    if (wide) this._page.replaceChildren(...(room.details ? this._wideDetails(key) : this._allRooms()));
+    else this._page.replaceChildren(...this._roomParts(key), h("footer", {}, room.details ? this._vacuumStart() : this._nav(key)));
+    this._refresh();
+  }
+
+  _roomParts(key, cards = ROOMS[key].cards) {
+    const room = ROOMS[key];
+    return [
+      this._header(key),
+      ...(room.scenes.length ? [this._scenes(room)] : []),
+      ...(room.lights.length ? [this._lights(key)] : []),
+      ...cards.map((card) => this._card(card)),
+    ];
+  }
+
+  _header(key) {
+    const room = ROOMS[key];
     const summary = h("p");
     this._updates.push(() => setText(summary, this._summary(key)));
+    const back = () => h("button", { class: "round", "aria-label": "Înapoi", onclick: () => history.back() }, icon("M15 5l-7 7 7 7"));
+    return h("header", {}, room.details ? h("div", { class: "back" }, back(), h("h1", {}, room.name)) : h("h1", {}, room.name), summary);
+  }
+
+  _card(name) {
     const cards = {
       "tv+sockets": () => h("div", { class: "two" }, this._tv(), this._sockets()),
       climate: () => this._climate(),
@@ -390,21 +471,39 @@ class GlowHomeCard extends HTMLElement {
       vacuumDock: () => this._vacuumDock(),
       vacuumParts: () => this._vacuumParts(),
     };
-    this._page.replaceChildren(
+    return cards[name]();
+  }
+
+  /** Every room at once. The vacuum sits beside the rooms, not inside one. */
+  _allRooms() {
+    const column = (key) => h("section", { class: "col" }, ...this._roomParts(key, ROOMS[key].cards.filter((card) => card !== "vacuum")));
+    const summary = h("p");
+    this._updates.push(() => setText(summary, this._summary("casa")));
+    return [
+      h("div", { class: "top" }, summary, this._allOff()),
+      h("div", { class: "cols" }, column("living"), column("birou"), h("div", { class: "side" }, column("dormitor"), this._vacuum())),
+    ];
+  }
+
+  _wideDetails(key) {
+    const [rooms, settings, ...rest] = ROOMS[key].cards.map((card) => this._card(card));
+    return [
+      this._header(key),
       h(
-        "header",
-        {},
-        room.details
-          ? h("div", { class: "back" }, h("button", { class: "round", "aria-label": "Înapoi", onclick: () => history.back() }, icon("M15 5l-7 7 7 7")), h("h1", {}, room.name))
-          : h("h1", {}, room.name),
-        summary,
+        "div",
+        { class: "cols vacuum-page" },
+        h("div", { class: "col" }, rooms, this._vacuumStart()),
+        h("div", { class: "col" }, settings),
+        h("div", { class: "col" }, ...rest),
       ),
-      ...(room.scenes.length ? [this._scenes(room)] : []),
-      ...(room.lights.length ? [this._lights(key)] : []),
-      ...room.cards.map((c) => cards[c]()),
-      h("footer", {}, room.details ? this._vacuumStart() : this._nav(key)),
-    );
-    this._refresh();
+    ];
+  }
+
+  _allOff() {
+    const lit = () => TABS.flatMap(([key]) => this._lit(key)).map(([id]) => id);
+    const button = h("button", { class: "text", onclick: () => this._lightsOff(lit()) }, "Stinge toate luminile");
+    this._updates.push(() => (button.style.visibility = lit().length ? "" : "hidden"));
+    return button;
   }
 
   _nav(current) {
@@ -423,20 +522,31 @@ class GlowHomeCard extends HTMLElement {
     this._paintGlow();
   }
 
-  _paintGlow() {
-    const room = ROOMS[this._room];
-    const ids = this._room === "casa" ? Object.keys(ROOMS).flatMap((k) => this._lit(k)) : this._lit(this._room);
+  /** The colours of a room's lamps, as [red, green, blue, strength]. */
+  _glowColours(key) {
+    if (ROOMS[key].glow) return ROOMS[key].glow;
+    const lit = key === "casa" ? TABS.flatMap(([k]) => this._lit(k)) : this._lit(key);
+    if (!lit.length) return NIGHT;
     // Lamps take turns until every spot is lit, so one lamp still fills the page.
-    const lit = ids.length
-      ? GLOW_SPOTS.map((_, i) => ids[i % ids.length][0]).map((id) => [...this._rgb(id), 0.16 + 0.44 * (this._level(id) / 100)])
-      : NIGHT;
-    const spots = room.glow ?? lit;
-    const css = spots
-      .map(([r, g, b, a], i) => `radial-gradient(420px 380px at ${GLOW_SPOTS[i]}, rgba(${r},${g},${b},${a.toFixed(2)}), transparent 72%)`)
-      .join(", ");
+    return GLOW_SPOTS.map((_, i) => lit[i % lit.length][0]).map((id) => [...this._rgb(id), 0.16 + 0.44 * (this._level(id) / 100)]);
+  }
+
+  _paintGlow() {
+    const spot = ([r, g, b, a], size, at) => `radial-gradient(${size} at ${at}, rgba(${r},${g},${b},${a.toFixed(2)}), transparent 72%)`;
+    let spots;
+    if (this._shown > 1 && !ROOMS[this._room].details) {
+      // Each room's light falls on its own column.
+      const columns = ["living", "birou", "dormitor"].slice(0, this._shown);
+      spots = columns.flatMap((key, i) =>
+        this._glowColours(key).slice(0, 2).map((colour, j) => spot(colour, "34% 460px", `${((i + 0.3 + j * 0.4) / columns.length) * 100}% ${j * 70}px`)),
+      );
+    } else {
+      spots = this._glowColours(this._room).map((colour, i) => spot(colour, this._shown > 1 ? "60% 520px" : "420px 380px", GLOW_SPOTS[i]));
+    }
+    const css = spots.join(", ");
     if (css !== this._css) {
       this._css = css;
-      this._glow.style.background = css || "none";
+      this._glow.style.background = css;
     }
   }
 
@@ -449,7 +559,9 @@ class GlowHomeCard extends HTMLElement {
     if (key === "aspirator") return this._robotSummary();
     if (!lights.length) {
       const hum = this._s(DEHUMIDIFIER)?.attributes.current_humidity;
-      return hum ? `Umiditate ${hum}%` : "Dormitor și hol";
+      const running = LAUNDRY.find(([id]) => Number(this._s(id)?.state) > RUNNING_WATTS);
+      const text = [hum && `umiditate ${hum}%`, running && running[2]].filter(Boolean).join(", ") || (this._on(DEHUMIDIFIER_PLUG) ? "fără date" : "nimic pornit");
+      return text.charAt(0).toUpperCase() + text.slice(1);
     }
     const lit = this._lit(key).length;
     const text = lit ? `${lit} din ${lights.length} becuri aprinse` : "Lumini stinse";
@@ -491,7 +603,7 @@ class GlowHomeCard extends HTMLElement {
     this._updates.push(() => setText(all, this._lit(key).length ? "Stinge tot" : "Aprinde tot"));
     return h(
       "section",
-      { class: "card", style: "padding-top:6px" },
+      { class: "card lights", style: "padding-top:6px" },
       h("div", { class: "row" }, h("h2", {}, "Lumini"), all),
       h("div", { class: "bars" }, ...lights.map(([id, name]) => this._bar(id, name))),
     );
@@ -616,31 +728,32 @@ class GlowHomeCard extends HTMLElement {
       "section",
       { class: "card stack" },
       h("h2", {}, "Prelungitor"),
-      h(
-        "div",
-        { class: "sockets" },
-        ...SOCKETS.map(([id, name]) => {
-          const face = svg(38, 46, '<circle class="f" cx="23" cy="23" r="21" stroke-width="3"/><circle cx="23" cy="23" r="14" fill="none" stroke="#0003" stroke-width="1.5"/><circle cx="16.500" cy="23" r="2.400" fill="#1c1713"/><circle cx="29.500" cy="23" r="2.400" fill="#1c1713"/>');
-          const rim = face.querySelector(".f");
-          const el = h("button", {
-            "aria-label": `Priza ${name}`,
-            onclick: () => {
-              const on = this._on(id);
-              this._hold(id, !on);
-              this._call("switch", on ? "turn_off" : "turn_on", { entity_id: id });
-            },
-          }, h("span", {}, name), face);
-          this._updates.push(() => {
-            const on = this._on(id);
-            el.disabled = missing(this._s(id));
-            el.setAttribute("aria-pressed", String(on));
-            rim.setAttribute("fill", on ? "#f7f2ea" : "#7a7168");
-            rim.setAttribute("stroke", on ? "#ffc27a" : "#4d463f");
-          });
-          return el;
-        }),
-      ),
+      h("div", { class: "sockets" }, ...SOCKETS.map(([id, name]) => this._socket(id, name, { label: true }))),
     );
+  }
+
+  /** A socket that switches a smart plug. While `busy`, off needs a second tap. */
+  _socket(id, name, { label = false, busy = () => false } = {}) {
+    const face = svg(38, 46, '<circle class="f" cx="23" cy="23" r="21" stroke-width="3"/><circle cx="23" cy="23" r="14" fill="none" stroke="#0003" stroke-width="1.5"/><circle cx="16.500" cy="23" r="2.400" fill="#1c1713"/><circle cx="29.500" cy="23" r="2.400" fill="#1c1713"/>');
+    const rim = face.querySelector(".f");
+    const el = h("button", {
+      class: label ? "" : "plug",
+      "aria-label": `Priza ${name}`,
+      onclick: () => {
+        const on = this._on(id);
+        if (on && busy() && !this._held[`${id}:sure`]) return this._hold(`${id}:sure`, true, 5000);
+        this._hold(id, !on);
+        this._call("switch", on ? "turn_off" : "turn_on", { entity_id: id });
+      },
+    }, ...(label ? [h("span", {}, name)] : []), face);
+    this._updates.push(() => {
+      const on = this._on(id);
+      el.disabled = missing(this._s(id));
+      el.setAttribute("aria-pressed", String(on));
+      rim.setAttribute("fill", on ? "#f7f2ea" : "#7a7168");
+      rim.setAttribute("stroke", on ? "#ffc27a" : "#4d463f");
+    });
+    return el;
   }
 
   _on(id) {
@@ -665,7 +778,7 @@ class GlowHomeCard extends HTMLElement {
     this._updates.push(() => {
       const v = now();
       const none = v === undefined || v === null || missing(this._s(id));
-      setText(value, none ? "–" : `${v}${unit}`);
+      setText(value, none ? "–" : `${String(v).replace(".", ",")}${unit}`);
       less.disabled = more.disabled = none;
     });
     return h("div", { class: "row", style: "gap:4px" }, less, value, more);
@@ -728,6 +841,10 @@ class GlowHomeCard extends HTMLElement {
     const power = h("button", {
       class: "pill",
       onclick: () => {
+        if (!this._on(DEHUMIDIFIER_PLUG)) {
+          this._hold(DEHUMIDIFIER_PLUG, true);
+          return this._call("switch", "turn_on", { entity_id: DEHUMIDIFIER_PLUG });
+        }
         const on = this._on(DEHUMIDIFIER);
         this._hold(DEHUMIDIFIER, !on);
         this._call("humidifier", on ? "turn_off" : "turn_on", { entity_id: DEHUMIDIFIER });
@@ -738,15 +855,16 @@ class GlowHomeCard extends HTMLElement {
       const s = this._s(DEHUMIDIFIER);
       const full = this._s("binary_sensor.dezumidificator_tank")?.state === "on";
       const on = this._on(DEHUMIDIFIER);
-      setText(status, missing(s) ? "Indisponibil" : full ? "Rezervor plin" : on ? `Pornit, acum ${a().current_humidity}%` : `Oprit, acum ${a().current_humidity}%`);
+      const plug = this._on(DEHUMIDIFIER_PLUG);
+      setText(status, !plug ? "Priza e oprită" : missing(s) ? "Fără conexiune" : full ? "Rezervor plin" : on ? `Pornit, acum ${a().current_humidity}%` : `Oprit, acum ${a().current_humidity}%`);
       status.classList.toggle("alert", full);
-      setText(power, on ? "Oprește" : "Pornește");
-      power.disabled = missing(s);
+      setText(power, on && plug ? "Oprește" : "Pornește");
+      power.disabled = plug && missing(s);
     });
     return h(
       "section",
       { class: "card stack" },
-      h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, "Dezumidificator"), status), power),
+      h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, "Dezumidificator"), status), this._socket(DEHUMIDIFIER_PLUG, "Dezumidificator"), power),
       h(
         "div",
         { class: "row" },
@@ -760,19 +878,21 @@ class GlowHomeCard extends HTMLElement {
     );
   }
 
-  _drum(id, name) {
+  _drum(id, name, _, plug) {
     const status = h("p", { class: "sub" });
-    const art = h("div", { style: "line-height:0" });
-    const card = h("section", { class: "card drum" }, art, h("div", {}, h("h2", {}, name), status));
+    const art = h("div", { class: "art", style: "line-height:0" });
+    const running = () => Number(this._s(id)?.state) > RUNNING_WATTS;
+    const card = h("section", { class: "card drum" }, art, h("div", {}, h("h2", {}, name), status), this._socket(plug, name, { busy: running }));
     const draw = (on) =>
       on
         ? '<circle cx="56" cy="56" r="52" fill="#c9c3b8"/><circle cx="56" cy="56" r="42" fill="#27323b"/><path d="M16 62c14-10 26 8 40 0s26-8 40-2a42 42 0 0 1-80 2z" fill="#6fb4d8"/><circle cx="44" cy="44" r="4" fill="#d5ecf7"/><circle cx="64" cy="36" r="3" fill="#d5ecf7"/>'
         : '<circle cx="56" cy="56" r="52" fill="#57504a"/><circle cx="56" cy="56" r="42" fill="#1a1613"/><path d="M30 38a32 32 0 0 1 20-13" fill="none" stroke="#8a8178" stroke-width="4" stroke-linecap="round"/>';
     this._updates.push(() => {
       const s = this._s(id);
-      const watts = Number(s?.state);
-      const on = watts > RUNNING_WATTS;
-      setText(status, missing(s) ? "Indisponibil" : on ? `Merge, ${Math.round(watts)} W` : "Oprit");
+      const on = running();
+      const sure = on && this._on(plug) && this._held[`${plug}:sure`];
+      const idle = this._on(plug) ? "Oprit" : "Priza e oprită";
+      setText(status, missing(s) ? "Indisponibil" : sure ? "Merge! Apasă iar" : on ? `Merge, ${Math.round(s.state)} W` : idle);
       if (card.dataset.on !== String(on)) {
         card.dataset.on = String(on);
         card.classList.toggle("on", on);
@@ -783,21 +903,22 @@ class GlowHomeCard extends HTMLElement {
   }
 
   _overview() {
-    const rooms = Object.entries(ROOMS).filter(([, r]) => r.lights.length);
+    const row = (key, open, extra) => {
+      const status = h("span");
+      this._updates.push(() => setText(status, this._summary(key)));
+      return h("div", {}, h("button", { class: "go", onclick: () => open(key) }, ROOMS[key].name, status), ...extra);
+    };
+    const off = ({ name, lights }, key) => {
+      const button = h("button", { class: "text", "aria-label": `Stinge luminile din ${name}`, onclick: () => this._lightsOff(lights.map(([id]) => id)) }, "Stinge");
+      this._updates.push(() => (button.hidden = !this._lit(key).length));
+      return button;
+    };
     return h(
       "section",
       { class: "card rooms", style: "padding:6px 16px" },
-      ...rooms.map(([key, room]) => {
-        const status = h("span");
-        const off = h("button", { class: "text", "aria-label": `Stinge luminile din ${room.name}`, onclick: () => this._lightsOff(room.lights.map(([id]) => id)) }, "Stinge");
-        this._updates.push(() => {
-          const n = this._lit(key).length;
-          setText(status, n ? plural(n, "bec aprins", "becuri aprinse") : "Lumini stinse");
-          off.style.visibility = n ? "" : "hidden";
-        });
-        return h("div", {}, h("button", { class: "go", onclick: () => this._show(key) }, room.name, status), off);
-      }),
-      this._vacuumRow(),
+      ...["living", "birou", "dormitor"].map((key) => row(key, (k) => this._show(k), ROOMS[key].lights.length ? [off(ROOMS[key], key)] : [])),
+      row("aspirator", (k) => this._openDetails(k), []),
+      h("div", {}, this._allOff()),
     );
   }
 
@@ -805,12 +926,6 @@ class GlowHomeCard extends HTMLElement {
 
   _robot(domain, name) {
     return this._s(`${domain}.${ROBOT}_${name}`);
-  }
-
-  _vacuumRow() {
-    const status = h("span");
-    this._updates.push(() => setText(status, this._robotSummary()));
-    return h("div", {}, h("button", { class: "go", onclick: () => this._openDetails("aspirator") }, ROOMS.aspirator.name, status));
   }
 
   /** "idle", "cleaning", "paused" or "returning". */
@@ -893,12 +1008,11 @@ class GlowHomeCard extends HTMLElement {
       alert.hidden = !text;
     });
     this._updates.push(() => this._drawMap(map));
-    const modes = [["vacuum", "Aspiră"], ["vac_and_mop", "Aspiră și mop"], ["mop", "Doar mop"]];
     return h(
       "section",
       { class: "card stack", style: "gap:12px" },
       alert,
-      this._segment(modes.map(([m, label]) => [m, label, () => this._setCleaningMode(m)]), () => this._cleaningMode()),
+      this._segment(MODES.map(([m, label]) => [m, label, () => this._setCleaningMode(m)]), () => this._cleaningMode()),
       h(
         "div",
         { class: "plan" },
@@ -1156,7 +1270,7 @@ class GlowHomeCard extends HTMLElement {
     });
     return h(
       "section",
-      { class: "card stack", style: "gap:12px" },
+      { class: "card stack vacuum", style: "gap:12px" },
       h(
         "button",
         { class: "more", onclick: () => this._openDetails("aspirator") },
@@ -1164,12 +1278,28 @@ class GlowHomeCard extends HTMLElement {
         h("span", { class: "grow" }, h("b", {}, "Aspirator"), status),
         h("span", { class: "go-on" }, "Opțiuni", icon("M9 5l7 7-7 7", 18)),
       ),
-      presets,
-      this._robotControls(),
+      ...(this._shown > 1 ? [this._vacuumPlan(presets)] : [presets, this._robotControls()]),
     );
   }
 
-  _vacuumStart() {
+  /** On wide screens, rooms can be picked on the map right in the widget. */
+  _vacuumPlan(presets) {
+    const map = h("div", { class: "map", hidden: "", "aria-hidden": "true" });
+    const names = h("p", { class: "sub" });
+    const picked = h("div", { class: "stack" }, names, this._startButton());
+    this._updates.push(() => {
+      this._drawMap(map);
+      const rooms = SEGMENTS.filter(([id]) => this._segments.has(id)).map(([, name]) => name);
+      const idle = this._robotPhase() === "idle";
+      presets.hidden = !idle || rooms.length > 0;
+      picked.hidden = !idle || !rooms.length;
+      const how = MODES.find(([mode]) => mode === this._cleaningMode());
+      setText(names, `${rooms.join(", ")}${how ? ` (${how[1].toLowerCase()})` : ""}`);
+    });
+    return h("div", { class: "plan" }, map, h("div", { class: "grow" }, presets, picked, this._robotControls()));
+  }
+
+  _startButton() {
     const start = h("button", {
       class: "pill grow",
       onclick: () => {
@@ -1187,7 +1317,11 @@ class GlowHomeCard extends HTMLElement {
       start.disabled = !this._canStart();
       setText(start, this._held.starting ? "Pornește…" : n ? `Curăță ${plural(n, "cameră", "camere")}` : "Curăță toată casa");
     });
-    return h("div", {}, row, this._robotControls());
+    return row;
+  }
+
+  _vacuumStart() {
+    return h("div", {}, this._startButton(), this._robotControls());
   }
 }
 
