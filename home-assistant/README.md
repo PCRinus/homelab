@@ -9,7 +9,7 @@ This directory contains version-controlled Home Assistant configuration files.
 - **`scripts.yaml`** - Scripts (read-write for UI editing)
 - **`scenes.yaml`** - Scenes (read-write for UI editing)
 - **`secrets.yaml.example`** - Template for secrets file
-- **`www/glow-home/`** - Custom card behind the Acasă phone dashboard
+- **`www/glow-home/`** - Custom card behind the Acasă dashboard
 
 ## Setup
 
@@ -47,7 +47,7 @@ This setup uses a **hybrid approach**:
 
 ## Acasă Dashboard
 
-`www/glow-home/glow-home-card.js` draws the whole phone dashboard: one page per room, with a background that follows the lamps. Rooms, entities and scenes are set in `ROOMS` at the top of the file.
+`www/glow-home/glow-home-card.js` draws the whole dashboard, with a background that follows the lamps. Phones get one page per room; wider screens show all the rooms side by side. Rooms, entities and scenes are set in `ROOMS` at the top of the file.
 
 The dashboard itself lives in `.storage/`. To recreate it:
 
