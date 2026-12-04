@@ -8,6 +8,10 @@
 
 const TV = "media_player.lg_webos_tv_oled55g43ls_deuqljp";
 const APPLE_TV = "media_player.living_room_living_room";
+const APPLE_REMOTE = "remote.living_room_living_room";
+// The TV's name for each input, and ours.
+const APPLE_INPUT = "Apple OTT";
+const TV_INPUTS = { [APPLE_INPUT]: "Apple TV", "PlayStation 5": "PS5", "XBOX Game Console": "Xbox" };
 const CLIMATE = "climate.birou_clima_briou_room_temperature";
 const DEHUMIDIFIER = "humidifier.dezumidificator";
 const DEHUMIDIFIER_PLUG = "switch.masuta_de_toaleta";
@@ -34,7 +38,7 @@ const ROOMS = {
       ["scene.living_nightlight", "Noapte", "#ffa055", "#c4562c"],
       ["scene.living_energize", "Energie", "#e6eeff", "#b9d0ff"],
     ],
-    cards: ["tv+sockets"],
+    cards: ["tv", "sockets"],
   },
   birou: {
     name: "Birou",
@@ -197,8 +201,21 @@ input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: #f7f2ea;
 .round { flex: none; width: 48px; height: 48px; border-radius: 50%; background: #ffffff1f; font-size: 24px; font-weight: 500; }
 .small { width: 44px; height: 44px; font-size: 0; }
 .big { margin: 0; font-size: 38px; line-height: 48px; font-weight: 600; letter-spacing: -.03em; text-align: center; min-width: 92px; white-space: nowrap; }
-.sockets { display: flex; flex-direction: column; justify-content: space-between; flex: 1; }
-.sockets button { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 14px; font-weight: 500; }
+.sockets { padding-block: 10px; }
+.sockets button { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; min-width: 60px; font-size: 12px; line-height: 16px; font-weight: 500; }
+.tv { position: relative; isolation: isolate; overflow: clip; justify-content: flex-start; }
+.tv .wash { position: absolute; inset: -40px; z-index: -1; background: center / cover; filter: blur(36px) saturate(1.5) brightness(.5); opacity: .75; }
+.tv .volume { flex: 0 1 190px; display: flex; align-items: center; gap: 8px; }
+.tv .volume svg { flex: none; }
+.playing { display: grid; gap: 4px; padding-bottom: 4px; }
+.playing .row { justify-content: flex-start; gap: 12px; }
+.playing img { flex: none; max-width: 112px; height: 63px; border-radius: 12px; object-fit: cover; }
+.playing b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.playing .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playing .time { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: #d8cec1; }
+.keys { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.keys button { display: grid; place-items: center; }
+.keys .play { width: 56px; height: 56px; background: #f7f2ea; color: #1c1713; }
 .plug { flex: none; display: grid; place-items: center; width: 44px; height: 44px; }
 .drum { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; }
 .drum .art svg { width: 84px; height: 84px; }
@@ -243,7 +260,7 @@ button:active:not(:disabled) { filter: brightness(.88); }
 }
 
 /* All the rooms at once */
-.wide { max-width: 1640px; padding: 12px 24px 24px; gap: 8px; }
+.wide { max-width: 1640px; padding: 12px 24px 12px; gap: 8px; }
 .wide .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .wide .top p { margin: 0; font-size: 15px; font-weight: 500; }
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; }
@@ -256,7 +273,11 @@ button:active:not(:disabled) { filter: brightness(.88); }
 .wide .scene i { width: 24px; height: 24px; }
 .wide .lights { display: flex; flex-direction: column; flex: 1; }
 .wide .bars { flex: 1; }
-.wide .bar { flex: 1 0 112px; height: auto; }
+.wide .bar { flex: 1 0 84px; height: auto; }
+.wide .sockets { padding-block: 6px; }
+.wide .sockets button { flex-direction: row-reverse; gap: 6px; min-height: 44px; font-size: 13px; }
+.wide .playing input { height: 26px; }
+.wide .keys .play { width: 48px; height: 48px; }
 .wide .two:has(.drum) { grid-template-columns: minmax(0, 1fr); }
 .wide .drum { flex-direction: row; align-items: center; padding: 8px 14px; border-radius: 24px; }
 .wide .drum > div { flex: 1; }
@@ -321,11 +342,13 @@ class GlowHomeCard extends HTMLElement {
       this._show(this._room);
     });
     this._sizes.observe(this);
+    this._clock = setInterval(() => this._hass && this._s(APPLE_TV)?.state === "playing" && this._showTime?.(), 1000);
   }
 
   disconnectedCallback() {
     window.removeEventListener("popstate", this._onBack);
     this._sizes.disconnect();
+    clearInterval(this._clock);
   }
 
   setConfig(config) {
@@ -459,7 +482,8 @@ class GlowHomeCard extends HTMLElement {
 
   _card(name) {
     const cards = {
-      "tv+sockets": () => h("div", { class: "two" }, this._tv(), this._sockets()),
+      tv: () => this._tv(),
+      sockets: () => this._sockets(),
       climate: () => this._climate(),
       printer: () => this._printer(),
       dehumidifier: () => this._dehumidifier(),
@@ -683,53 +707,127 @@ class GlowHomeCard extends HTMLElement {
 
   _tv() {
     const status = h("p", { class: "sub" });
-    const play = h("button", {
-      class: "round small", "aria-label": "Redare sau pauză",
-      onclick: () => this._call("media_player", "media_play_pause", { entity_id: APPLE_TV }),
-    });
     const volume = h("input", { type: "range", min: "0", max: "50", "aria-label": "Volum TV" });
     volume.addEventListener("change", () => this._call("media_player", "volume_set", { entity_id: TV, volume_level: volume.value / 100 }));
+    const loudness = h("div", { class: "volume" }, icon("M4 9.500v5h3.500L12 18V6L7.500 9.500zM16 9a4.500 4.500 0 0 1 0 6"), volume);
+    const wash = h("i", { class: "wash" });
+    const playing = this._nowPlaying();
+
     // The TV can't be woken over the network; the Apple TV wakes it over HDMI.
-    const sources = [
-      ["Apple", "Apple TV", () => (this._s(TV)?.state === "on" ? this._call("media_player", "select_source", { entity_id: TV, source: "Apple OTT" }) : this._call("media_player", "turn_on", { entity_id: APPLE_TV })), "Apple OTT"],
-      ["PS5", "PlayStation 5", () => this._call("media_player", "select_source", { entity_id: TV, source: "PlayStation 5" }), "PlayStation 5"],
-      ["Oprit", "Oprește televizorul", () => this._call("media_player", "turn_off", { entity_id: TV }), null],
-    ].map(([label, full, onclick, source]) => ({ el: h("button", { "aria-label": full, onclick }, label), source }));
+    const pick = (source) => {
+      if (this._s(TV)?.state === "on") this._call("media_player", "select_source", { entity_id: TV, source });
+      else this._call("media_player", "turn_on", { entity_id: APPLE_TV });
+    };
+    const inputs = Object.entries(TV_INPUTS).map(([source, name]) => ({ source, el: h("button", { onclick: () => pick(source) }, name) }));
+    const off = h("button", { "aria-label": "Oprește televizorul", onclick: () => this._call("media_player", "turn_off", { entity_id: TV }) }, "Oprit");
+
     this._updates.push(() => {
       const tv = this._s(TV);
       const atv = this._s(APPLE_TV);
       const on = tv?.state === "on";
-      const onApple = on && tv.attributes.source === "Apple OTT";
-      setText(status, !on ? "Oprit" : onApple ? atv?.attributes.app_name || "Apple TV" : tv.attributes.source || "Pornit");
-      const playing = atv?.state === "playing";
-      play.style.visibility = onApple && (playing || atv?.state === "paused") ? "" : "hidden";
-      if (play.dataset.p !== String(playing)) {
-        play.dataset.p = String(playing);
-        play.replaceChildren(icon(playing ? "M8 5v14M16 5v14" : "M8 5l11 7-11 7z"));
-      }
-      volume.disabled = !on;
+      const source = on ? tv.attributes.source : null;
+      const media = source === APPLE_INPUT && ["playing", "paused"].includes(atv?.state);
+      setText(status, !on ? "Oprit" : (source === APPLE_INPUT && atv?.attributes.app_name) || TV_INPUTS[source] || source || "Pornit");
+      loudness.hidden = !on;
       if (!volume.matches(":active")) volume.value = Math.round((tv?.attributes.volume_level ?? 0) * 100);
-      for (const { el, source } of sources) {
-        el.setAttribute("aria-pressed", String(source ? on && tv.attributes.source === source : !on));
-        el.disabled = !on && source === "PlayStation 5";
+      for (const { source: input, el } of inputs) {
+        el.setAttribute("aria-pressed", String(input === source));
+        el.disabled = !on && input !== APPLE_INPUT;
+      }
+      off.setAttribute("aria-pressed", String(!on));
+      playing.hidden = !media;
+      const art = media ? atv.attributes.entity_picture : null;
+      wash.hidden = !art;
+      if (art && wash.dataset.art !== art) {
+        wash.dataset.art = art;
+        wash.style.backgroundImage = `url(${JSON.stringify(this._hass.hassUrl(art))})`;
       }
     });
     return h(
       "section",
-      { class: "card stack" },
-      h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, "Televizor"), status), play),
-      volume,
-      h("div", { class: "seg" }, ...sources.map((s) => s.el)),
+      { class: "card stack tv" },
+      wash,
+      h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, "Televizor"), status), loudness),
+      playing,
+      h("div", { class: "seg" }, ...inputs.map(({ el }) => el), off),
+    );
+  }
+
+  /** What the Apple TV is playing, with the controls for it. */
+  _nowPlaying() {
+    const media = (service, data) => this._call("media_player", service, { entity_id: APPLE_TV, ...data });
+    // The app on the Apple TV decides how many seconds a skip is.
+    const skip = (command) => () => this._call("remote", "send_command", { entity_id: APPLE_REMOTE, command });
+    const key = (label, d, onclick, cls = "") => h("button", { class: `round small ${cls}`, "aria-label": label, onclick }, icon(d));
+    const previous = key("Anteriorul", "M18 6l-9 6 9 6zM6 6v12", () => media("media_previous_track"));
+    const next = key("Următorul", "M6 6l9 6-9 6zM18 6v12", () => media("media_next_track"));
+    const play = key("Redare sau pauză", "", () => media("media_play_pause"), "play");
+
+    const art = h("img", { alt: "", onerror: () => (art.hidden = true) });
+    const title = h("b");
+    const by = h("p", { class: "sub" });
+    const about = h("div", { class: "row" }, art, h("div", { class: "grow" }, title, by));
+    const seek = h("input", { type: "range", min: "0", step: "1", "aria-label": "Poziția în video" });
+    seek.addEventListener("change", () => {
+      this._hold("seek", Number(seek.value));
+      media("media_seek", { seek_position: Number(seek.value) });
+    });
+    const time = h("span", { class: "time" });
+    const progress = h("div", { class: "row" }, seek, time);
+
+    const clock = (seconds) => {
+      const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60];
+      if (!parts[0]) parts.shift();
+      return parts.map((n, i) => (i ? String(n).padStart(2, "0") : n)).join(":");
+    };
+    this._showTime = () => {
+      const { state, attributes: a } = this._s(APPLE_TV) ?? { attributes: {} };
+      progress.hidden = !a.media_duration || a.media_position === undefined;
+      if (progress.hidden) return;
+      const since = state === "playing" ? (Date.now() - Date.parse(a.media_position_updated_at)) / 1000 : 0;
+      const at = this._held.seek ?? Math.min(a.media_duration, Math.max(0, a.media_position + (since || 0)));
+      seek.max = a.media_duration;
+      if (!seek.matches(":active")) seek.value = at;
+      setText(time, `${clock(at)} / ${clock(a.media_duration)}`);
+    };
+    this._updates.push(() => {
+      const { state, attributes: a } = this._s(APPLE_TV) ?? { attributes: {} };
+      const episode = a.media_season && a.media_episode ? `S${a.media_season} E${a.media_episode}` : "";
+      setText(title, a.media_title || a.media_series_title || "");
+      setText(by, [a.media_title && a.media_series_title, episode, a.media_artist].filter(Boolean).join(", "));
+      about.hidden = !title.textContent && !a.entity_picture;
+      if (art.dataset.src !== String(a.entity_picture)) {
+        art.dataset.src = String(a.entity_picture);
+        art.hidden = !a.entity_picture;
+        if (a.entity_picture) art.src = this._hass.hassUrl(a.entity_picture);
+      }
+      previous.hidden = !(a.supported_features & 16);
+      next.hidden = !(a.supported_features & 32);
+      if (play.dataset.state !== state) {
+        play.dataset.state = state;
+        play.replaceChildren(icon(state === "playing" ? "M8 5v14M16 5v14" : "M8 5l11 7-11 7z", 26));
+      }
+      this._showTime();
+    });
+    return h(
+      "div",
+      { class: "playing" },
+      about,
+      progress,
+      h(
+        "div",
+        { class: "keys" },
+        previous,
+        key("Derulează înapoi", "M18 6l-6 6 6 6M11 6l-6 6 6 6", skip("skip_backward")),
+        play,
+        key("Derulează înainte", "M6 6l6 6-6 6M13 6l6 6-6 6", skip("skip_forward")),
+        next,
+      ),
     );
   }
 
   _sockets() {
-    return h(
-      "section",
-      { class: "card stack" },
-      h("h2", {}, "Prelungitor"),
-      h("div", { class: "sockets" }, ...SOCKETS.map(([id, name]) => this._socket(id, name, { label: true }))),
-    );
+    return h("section", { class: "card row sockets" }, h("h2", {}, "Prelungitor"), ...SOCKETS.map(([id, name]) => this._socket(id, name, { label: true })));
   }
 
   /** A socket that switches a smart plug. While `busy`, off needs a second tap. */
