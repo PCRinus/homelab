@@ -8,6 +8,8 @@ This directory contains the infrastructure-as-code setup for managing Cloudflare
 cloudflare-tunnel/
 ├── compose.yml              # Docker Compose for running cloudflared
 ├── legislation-relay.conf   # nginx config for the legislatie.just.ro relay
+├── mmuncii-relay.conf       # nginx config for the mmuncii.gov.ro relay
+├── cdep-relay.conf          # nginx config for the www.cdep.ro relay
 ├── tunnel-token            # Tunnel authentication token (gitignored)
 ├── main.tf                 # Main Terraform configuration (provider, variables, zone settings)
 ├── dns.tf                  # DNS records
@@ -142,6 +144,8 @@ Current services exposed through the tunnel:
 |----------|---------|------|
 | `ha.home-server.me` | Home Assistant | 8123 |
 | `legislation-relay.home-server.me` | Legislation relay (nginx) | 8080 |
+| `mmuncii-relay.home-server.me` | mmuncii.gov.ro relay (nginx) | 8080 |
+| `cdep-relay.home-server.me` | www.cdep.ro relay (nginx) | 8080 |
 
 ### Managing the Tunnel
 
@@ -211,6 +215,8 @@ domain     = "home-server.me"
 - `home-server.me` - CNAME to tunnel
 - `ha.home-server.me` - CNAME to tunnel
 - `legislation-relay.home-server.me` - CNAME to tunnel
+- `mmuncii-relay.home-server.me` - CNAME to tunnel
+- `cdep-relay.home-server.me` - CNAME to tunnel
 
 ### Cloudflare Tunnel (1)
 - Tunnel: `homeserver` (`0ba69785-f553-4e75-ae68-1f3f990e573d`)
@@ -234,7 +240,7 @@ domain     = "home-server.me"
 - **Protected Services**: `*.home-server.me` (wildcard)
 - **Homepage** (`home-server.me`): Google login, same group as the protected services
 - **Bypassed Services**: Home Assistant
-- **Service Tokens Only**: `legislation-relay.home-server.me`
+- **Service Tokens Only**: `legislation-relay`, `mmuncii-relay` and `cdep-relay.home-server.me`
 
 ## 🛡️ Zero Trust Access (SSO Authentication)
 
@@ -263,6 +269,8 @@ User → Cloudflare Edge → Access Check → Tunnel → Service
 | `home-server.me` | **Protected** | Homepage dashboard; the apex is outside the wildcard, so it has its own application (7-day session) |
 | `ha.home-server.me` | **Bypass** | Home Assistant (uses own auth + mobile app) |
 | `legislation-relay.home-server.me` | **Service Auth** | `ssm-usor-legislation` and `ssm-usor-legislation-non-prod` service tokens only |
+| `mmuncii-relay.home-server.me` | **Service Auth** | Same two service tokens |
+| `cdep-relay.home-server.me` | **Service Auth** | Same two service tokens |
 
 ### Authorized Users
 
@@ -464,7 +472,18 @@ The first pair is production's, the second non-production's. Store each as secre
 
 ### Revoking
 
-Delete one environment's service token resource (`ssm_usor_legislation` or `ssm_usor_legislation_non_prod`), its `service_token` entry in the policy and its outputs from `access.tf` and apply; the other environment keeps working. Delete both (and the Access application) to close the relay. To rotate instead, `terraform apply -replace=cloudflare_zero_trust_access_service_token.ssm_usor_legislation` (or `..._non_prod`) creates the new token before destroying the old one; update the Worker's secrets afterwards.
+Delete one environment's service token resource (`ssm_usor_legislation` or `ssm_usor_legislation_non_prod`), its entry in `local.ssm_usor_service_tokens` and its outputs from `access.tf` and apply; the other environment keeps working, on every relay. Delete both (and the Access application) to close the relay. To rotate instead, `terraform apply -replace=cloudflare_zero_trust_access_service_token.ssm_usor_legislation` (or `..._non_prod`) creates the new token before destroying the old one; update the Worker's secrets afterwards.
+
+## 🏛️ mmuncii.gov.ro and www.cdep.ro Relays
+
+`mmuncii-relay.home-server.me` and `cdep-relay.home-server.me` let ssm-usor's GitHub Actions runners read the Ministry of Labour's site (`https://mmuncii.gov.ro`) and the Chamber of Deputies' site (`https://www.cdep.ro`). Both sites refuse the runners' datacenter addresses.
+
+- **Containers**: `mmuncii-relay` and `cdep-relay` (`nginx:1.31.10-alpine`), port 8080 on `media-net`, configs in `mmuncii-relay.conf` and `cdep-relay.conf`
+- **What they do**: forward the request (method, path, query, body, `User-Agent`) to the site over https and strip the Access and Cloudflare forwarding headers, like the legislation relay. Unlike it, they **follow the site's redirects themselves** and answer with the final page, because the caller counts anything but a 200 as a failure: `mmuncii-relay/dezbateri-publice-6` gets the page at `/dezbateri-publice-6/`, and `cdep-relay/` gets `www.cdep.ro/ords/pls/dic/site2015.home?idl=1` (via `cdep.ro`). A redirect to any other host answers 502; a redirect loop stops after 10 hops with a 500. Other statuses (404 and so on) pass through untouched.
+- **Access**: one application per host, each with the same `non_identity` policy as the legislation relay (`local.ssm_usor_service_tokens` in `access.tf`), so the same `CF-Access-Client-Id`/`CF-Access-Client-Secret` pairs work on all three relays. A missing or wrong token gets a 401.
+- **WAF**: the first WAF rule covers these hosts too.
+
+Example: `https://mmuncii.gov.ro/transparenta-decizionala/` is read as `https://mmuncii-relay.home-server.me/transparenta-decizionala/`. Note that www.cdep.ro serves its pages under `/ords/pls/...` now; the old `/pls/...` paths answer 404 on the site itself, and so through the relay.
 
 ## ⚠️ Important Notes
 
@@ -481,7 +500,7 @@ WAF custom rules provide an additional security layer by filtering malicious tra
 
 | Rule | Action | Description |
 |------|--------|-------------|
-| Legislation relay service token | Skip | Skip the rules below, Browser Integrity Check and Security Level for `legislation-relay` requests that carry `CF-Access-Client-Id` |
+| Relay service token | Skip | Skip the rules below, Browser Integrity Check and Security Level for `legislation-relay`, `mmuncii-relay` and `cdep-relay` requests that carry `CF-Access-Client-Id` |
 | Allow only allowed countries | Block | Block traffic from outside RO, GR, RS, HU |
 | Challenge high threat score | Managed Challenge | Challenge IPs with threat score > 40 |
 | Block bad user agents | Block | Block scanners (sqlmap, nikto, nmap, etc.) |

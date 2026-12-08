@@ -26,17 +26,18 @@ resource "cloudflare_ruleset" "waf_custom_rules" {
 
   rules = [
     # -------------------------------------------------------------------------
-    # Rule 0: Let the ssm-usor Worker reach the legislation relay
+    # Rule 0: Let ssm-usor reach the relays
     # -------------------------------------------------------------------------
-    # The Worker calls from Cloudflare's network, so the country allowlist,
-    # threat score, Browser Integrity Check and Security Level would reject it.
+    # The Worker calls from Cloudflare's network and the GitHub Actions runners
+    # from datacenters abroad, so the country allowlist, threat score, Browser
+    # Integrity Check and Security Level would reject them.
     # Access validates the service token after this phase, so a request that
     # only carries the header name still gets a 401.
     # -------------------------------------------------------------------------
     {
       ref         = "skip_legislation_relay_service_token"
-      description = "Skip WAF for legislation-relay requests carrying an Access service token (Access still checks the secret)"
-      expression  = "(http.host eq \"legislation-relay.home-server.me\" and len(http.request.headers[\"cf-access-client-id\"]) gt 0)"
+      description = "Skip WAF for relay requests carrying an Access service token (Access still checks the secret)"
+      expression  = "(http.host in {\"legislation-relay.home-server.me\" \"mmuncii-relay.home-server.me\" \"cdep-relay.home-server.me\"} and len(http.request.headers[\"cf-access-client-id\"]) gt 0)"
       action      = "skip"
       action_parameters = {
         ruleset  = "current"

@@ -7,7 +7,8 @@
 # Protected services require Google login (SSO across all *.home-server.me)
 # Homepage (apex home-server.me) requires the same Google login
 # Bypassed services: Home Assistant (uses its own auth)
-# Service tokens only: legislation-relay (ssm-usor Workers, both environments)
+# Service tokens only: legislation-relay, mmuncii-relay and cdep-relay (ssm-usor,
+# both environments)
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -172,18 +173,72 @@ resource "cloudflare_zero_trust_access_application" "legislation_relay" {
     name       = "Service Auth - ssm-usor Workers"
     decision   = "non_identity"
     precedence = 1
-    include = [
-      {
-        service_token = {
-          token_id = cloudflare_zero_trust_access_service_token.ssm_usor_legislation.id
-        }
-      },
-      {
-        service_token = {
-          token_id = cloudflare_zero_trust_access_service_token.ssm_usor_legislation_non_prod.id
-        }
-      },
-    ]
+    include    = local.ssm_usor_service_tokens
+  }]
+}
+
+locals {
+  # Every relay accepts the same two tokens, so ssm-usor keeps one pair of
+  # secrets per environment for all of them.
+  ssm_usor_service_tokens = [
+    {
+      service_token = {
+        token_id = cloudflare_zero_trust_access_service_token.ssm_usor_legislation.id
+      }
+    },
+    {
+      service_token = {
+        token_id = cloudflare_zero_trust_access_service_token.ssm_usor_legislation_non_prod.id
+      }
+    },
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# mmuncii.gov.ro and www.cdep.ro Relays - Service Token Only
+# -----------------------------------------------------------------------------
+# ssm-usor's GitHub Actions read the Ministry of Labour's and the Chamber of
+# Deputies' sites through these hosts; both sites refuse the runners' datacenter
+# addresses. Same tokens and settings as the legislation relay.
+resource "cloudflare_zero_trust_access_application" "mmuncii_relay" {
+  account_id       = var.account_id
+  name             = "mmuncii.gov.ro Relay (Service Token)"
+  domain           = "mmuncii-relay.home-server.me"
+  type             = "self_hosted"
+  session_duration = "24h"
+
+  allow_authenticate_via_warp = false
+  app_launcher_visible        = false
+
+  # A bad token gets a 401, not a redirect to the login page.
+  service_auth_401_redirect = true
+
+  policies = [{
+    name       = "Service Auth - ssm-usor"
+    decision   = "non_identity"
+    precedence = 1
+    include    = local.ssm_usor_service_tokens
+  }]
+}
+
+resource "cloudflare_zero_trust_access_application" "cdep_relay" {
+  account_id       = var.account_id
+  name             = "www.cdep.ro Relay (Service Token)"
+  domain           = "cdep-relay.home-server.me"
+  type             = "self_hosted"
+  session_duration = "24h"
+
+  allow_authenticate_via_warp = false
+  app_launcher_visible        = false
+
+  # A bad token gets a 401, not a redirect to the login page.
+  service_auth_401_redirect = true
+
+  policies = [{
+    name       = "Service Auth - ssm-usor"
+    decision   = "non_identity"
+    precedence = 1
+    include    = local.ssm_usor_service_tokens
   }]
 }
 
