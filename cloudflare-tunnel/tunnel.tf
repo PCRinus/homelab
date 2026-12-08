@@ -72,6 +72,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "homeserver" {
       originRequest = {}
       service       = "http://legislation-relay:8080"
       }, {
+      hostname      = "mmuncii-relay.home-server.me"
+      originRequest = {}
+      service       = "http://mmuncii-relay:8080"
+      }, {
+      hostname      = "cdep-relay.home-server.me"
+      originRequest = {}
+      service       = "http://cdep-relay:8080"
+      }, {
       originRequest = {}
       service       = "http_status:404"
     }]

@@ -197,3 +197,23 @@ resource "cloudflare_dns_record" "legislation_relay" {
   zone_id = var.zone_id
   comment = "legislatie.just.ro relay for the ssm-usor Worker"
 }
+
+resource "cloudflare_dns_record" "mmuncii_relay" {
+  content = "0ba69785-f553-4e75-ae68-1f3f990e573d.cfargotunnel.com"
+  name    = "mmuncii-relay"
+  proxied = true
+  ttl     = 1
+  type    = "CNAME"
+  zone_id = var.zone_id
+  comment = "mmuncii.gov.ro relay (ssm-usor service tokens)"
+}
+
+resource "cloudflare_dns_record" "cdep_relay" {
+  content = "0ba69785-f553-4e75-ae68-1f3f990e573d.cfargotunnel.com"
+  name    = "cdep-relay"
+  proxied = true
+  ttl     = 1
+  type    = "CNAME"
+  zone_id = var.zone_id
+  comment = "www.cdep.ro relay (ssm-usor service tokens)"
+}
