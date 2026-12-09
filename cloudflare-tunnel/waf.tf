@@ -35,7 +35,7 @@ resource "cloudflare_ruleset" "waf_custom_rules" {
     # only carries the header name still gets a 401.
     # -------------------------------------------------------------------------
     {
-      ref         = "skip_legislation_relay_service_token"
+      ref         = "skip_relay_service_token"
       description = "Skip WAF for relay requests carrying an Access service token (Access still checks the secret)"
       expression  = "(http.host in {\"legislation-relay.home-server.me\" \"mmuncii-relay.home-server.me\" \"cdep-relay.home-server.me\"} and len(http.request.headers[\"cf-access-client-id\"]) gt 0)"
       action      = "skip"
