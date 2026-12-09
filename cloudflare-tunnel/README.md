@@ -240,7 +240,7 @@ domain     = "home-server.me"
 - **Protected Services**: `*.home-server.me` (wildcard)
 - **Homepage** (`home-server.me`): Google login, same group as the protected services
 - **Bypassed Services**: Home Assistant
-- **Service Tokens Only**: `legislation-relay`, `mmuncii-relay` and `cdep-relay.home-server.me`
+- **Service Tokens Only**: `legislation-relay.home-server.me`, `mmuncii-relay.home-server.me` and `cdep-relay.home-server.me`
 
 ## 🛡️ Zero Trust Access (SSO Authentication)
 
