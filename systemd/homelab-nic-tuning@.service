@@ -1,0 +1,18 @@
+# Pin the server NIC to 1 Gbps and turn off Energy-Efficient Ethernet.
+# Why: docs/adr/0001-pin-server-nic-to-1gbps-with-eee-off.md
+# The instance name is the interface, e.g. homelab-nic-tuning@enp46s0.service.
+# Applying it makes the link renegotiate once (a few seconds without network).
+[Unit]
+Description=Pin %i to 1 Gbps with EEE off
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ethtool --set-eee %i eee off
+# 0x020 = 1000baseT/Full only (no 10/100, no 2500baseT, no pause bits).
+ExecStart=/usr/sbin/ethtool -s %i advertise 0x020
+
+[Install]
+WantedBy=multi-user.target
