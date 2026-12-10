@@ -317,7 +317,9 @@ The server's onboard Realtek RTL8125B kept dropping link, so it's pinned to
 [ADR-0001](docs/adr/0001-pin-server-nic-to-1gbps-with-eee-off.md) for why.
 `homelab-nic-tuning@<nic>.service` reapplies this at boot. The installer
 picks the default-route interface; set `HOMELAB_NIC_INTERFACE` to choose
-another one, or `none` to skip it.
+another one, or `none` to skip it. Either way it disables the unit for any other
+interface. Disabling takes effect at the next boot; the undo commands in the ADR
+revert the running NIC.
 
 ```bash
 ethtool enp46s0 | grep -A1 'Advertised link modes'   # expect 1000baseT/Full only

@@ -48,8 +48,10 @@ fi
 
 # The NIC to pin to 1 Gbps with EEE off (docs/adr/0001). Defaults to the
 # interface of the default route; set HOMELAB_NIC_INTERFACE=none to skip.
-nic_interface="${HOMELAB_NIC_INTERFACE:-$(ip -o route show default | awk '{print $5; exit}')}"
-if [ "$nic_interface" != "none" ] && [ ! -e "/sys/class/net/${nic_interface}" ]; then
+# Take the word after "dev": routes without a gateway ("default dev ppp0 ...")
+# put the interface in a different column.
+nic_interface="${HOMELAB_NIC_INTERFACE:-$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')}"
+if [ "$nic_interface" != "none" ] && { [ -z "$nic_interface" ] || [ ! -e "/sys/class/net/${nic_interface}" ]; }; then
     echo "Network interface '${nic_interface}' not found; set HOMELAB_NIC_INTERFACE (or 'none')" >&2
     exit 1
 fi
@@ -90,6 +92,18 @@ fi
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now homelab-reconcile.service
+# Disable tuning left enabled for any other interface (or for all of them when
+# HOMELAB_NIC_INTERFACE=none), so opting out or switching NICs takes effect.
+# Disabling only stops it from running at the next boot; the NIC keeps its
+# current settings until then (undo commands are in docs/adr/0001).
+for wants_link in /etc/systemd/system/*.wants/homelab-nic-tuning@*.service; do
+    [ -e "$wants_link" ] || [ -L "$wants_link" ] || continue
+    stale_unit="$(basename "$wants_link")"
+    if [ "$stale_unit" != "homelab-nic-tuning@${nic_interface}.service" ]; then
+        echo "Disabling ${stale_unit}..."
+        sudo systemctl disable "$stale_unit"
+    fi
+done
 if [ "$nic_interface" != "none" ]; then
     # Starting it renegotiates the link once: a few seconds without network.
     sudo systemctl enable --now "homelab-nic-tuning@${nic_interface}.service"
