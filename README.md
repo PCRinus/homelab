@@ -2,6 +2,8 @@
 
 Self-hosted homelab running Docker on Linux. Services are organized into stacks, each with its own `compose.yml`.
 
+Background docs: [`GLOSSARY.md`](GLOSSARY.md) defines the terms used across the repo, and [`docs/adr/`](docs/adr/) records the decisions that would otherwise look odd (start at [`docs/agents/domain.md`](docs/agents/domain.md)).
+
 ## Prerequisites
 
 - **Linux server** (tested on Ubuntu)
@@ -98,7 +100,8 @@ privilege only for the files and systemd operations that need it.
 
 The installer writes only machine-specific paths to
 `/etc/homelab/homelab-reconcile.env`, installs the tracked unit/drop-in files,
-and enables `homelab-reconcile.service`. The service waits for the host LAN IP
+and enables `homelab-reconcile.service` and `homelab-nic-tuning@<nic>.service`
+(see [Server NIC](#server-nic)). The reconcile service waits for the host LAN IP
 and Docker, recovers a failed NAS automount, selectively recreates containers
 with stale NAS bind mounts, repairs AdGuard's port/network wiring, and then
 reconciles the remaining stacks. It uses existing images and never pulls or
@@ -305,4 +308,19 @@ All services that need inter-container communication join the `media-net` extern
 
 ```bash
 docker network create media-net
+```
+
+### Server NIC
+
+The server's onboard Realtek RTL8125B kept dropping link, so it's pinned to
+1 Gbps with Energy-Efficient Ethernet off. See
+[ADR-0001](docs/adr/0001-pin-server-nic-to-1gbps-with-eee-off.md) for why.
+`homelab-nic-tuning@<nic>.service` reapplies this at boot. The installer
+picks the default-route interface; set `HOMELAB_NIC_INTERFACE` to choose
+another one, or `none` to skip it.
+
+```bash
+ethtool enp46s0 | grep -A1 'Advertised link modes'   # expect 1000baseT/Full only
+ethtool --show-eee enp46s0 | head -2                  # expect EEE status: disabled
+journalctl -k | grep 'enp46s0: Link is'               # link drop history
 ```
