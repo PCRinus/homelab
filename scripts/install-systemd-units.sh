@@ -1,5 +1,6 @@
 #!/bin/bash
-# Install and enable the boot reconciliation service and NAS unit hardening.
+# Install and enable the boot reconciliation service, NAS unit hardening and
+# NIC tuning.
 
 set -Eeuo pipefail
 
@@ -8,6 +9,7 @@ REPO_DIR="$(dirname "$SCRIPT_DIR")"
 SYSTEMD_SOURCE_DIR="${REPO_DIR}/systemd"
 ENV_DEST="/etc/homelab/homelab-reconcile.env"
 SERVICE_DEST="/etc/systemd/system/homelab-reconcile.service"
+NIC_TUNING_DEST="/etc/systemd/system/homelab-nic-tuning@.service"
 
 if [ "$(uname -s)" != "Linux" ] || ! command -v systemctl >/dev/null 2>&1; then
     echo "This installer must be run on the Linux homelab host" >&2
@@ -44,6 +46,14 @@ if [ -z "$install_home" ]; then
     exit 1
 fi
 
+# The NIC to pin to 1 Gbps with EEE off (docs/adr/0001). Defaults to the
+# interface of the default route; set HOMELAB_NIC_INTERFACE=none to skip.
+nic_interface="${HOMELAB_NIC_INTERFACE:-$(ip -o route show default | awk '{print $5; exit}')}"
+if [ "$nic_interface" != "none" ] && [ ! -e "/sys/class/net/${nic_interface}" ]; then
+    echo "Network interface '${nic_interface}' not found; set HOMELAB_NIC_INTERFACE (or 'none')" >&2
+    exit 1
+fi
+
 mount_unit="$(systemd-escape --path "$MEDIA_PATH")"
 temp_dir="$(mktemp -d)"
 trap 'rm -rf "$temp_dir"' EXIT
@@ -73,10 +83,22 @@ for suffix in mount automount; do
     sudo install -m 0644 "${SYSTEMD_SOURCE_DIR}/nas-mount-unit.d/override.conf" "${dropin_dir}/override.conf"
 done
 
+if [ "$nic_interface" != "none" ]; then
+    echo "Installing homelab-nic-tuning@${nic_interface}.service..."
+    sudo install -m 0644 "${SYSTEMD_SOURCE_DIR}/homelab-nic-tuning@.service" "$NIC_TUNING_DEST"
+fi
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now homelab-reconcile.service
+if [ "$nic_interface" != "none" ]; then
+    # Starting it renegotiates the link once: a few seconds without network.
+    sudo systemctl enable --now "homelab-nic-tuning@${nic_interface}.service"
+fi
 
 echo
 echo "Boot reconciliation is installed and enabled."
 echo "Check it with: sudo systemctl status homelab-reconcile.service"
 echo "Follow logs with: sudo journalctl -u homelab-reconcile.service -f"
+if [ "$nic_interface" != "none" ]; then
+    echo "NIC tuning: sudo systemctl status homelab-nic-tuning@${nic_interface}.service"
+fi
