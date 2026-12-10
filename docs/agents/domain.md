@@ -14,7 +14,7 @@ The repo has a single context, so there's no `GLOSSARY-MAP.md`. Service-specific
 ```
 /
 ├── GLOSSARY.md
-├── CLAUDE.md
+├── AGENTS.md                  ← agent instructions (CLAUDE.md imports it)
 ├── docs/
 │   ├── adr/
 │   │   └── 0001-pin-server-nic-to-1gbps-with-eee-off.md
