@@ -1,4 +1,4 @@
-# The Stack uses its own bridge. Connect through SSH over Tailscale.
+# Cloudflared joins ebooks_default for HTTPS. Loopback ports also support private OPDS and SSH.
 services:
   cwa:
     image: crocodilestick/calibre-web-automated:v4.0.8

@@ -175,11 +175,16 @@ compose_up monitoring
 compose_up homepage homepage homepage-docker-proxy
 repair_homepage_mount
 compose_up home-assistant
-compose_up cloudflare-tunnel
 
-# Skip ebooks until ebooks/start.sh has initialized the CWA database.
+# Restore the ebooks_default bridge before cloudflared joins it.
+# An unhealthy CWA must not prevent the other tunnel routes from recovering.
+ebooks_status=0
 if [ -f "${DOCKER_DATA}/ebooks/cwa/app.db" ]; then
-    compose_up ebooks
+    compose_up ebooks || ebooks_status=$?
+fi
+compose_up cloudflare-tunnel
+if [ "$ebooks_status" -ne 0 ]; then
+    exit "$ebooks_status"
 fi
 
 echo "Homelab boot reconciliation completed successfully"

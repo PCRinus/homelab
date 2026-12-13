@@ -19,15 +19,7 @@ chmod 644 tunnel-token
 
 echo "✓ Tunnel token file found and permissions set"
 
-# Stop any existing container
-echo "Stopping existing container (if any)..."
-docker compose down 2>/dev/null || true
-
-# Remove any orphaned volumes
-echo "Cleaning up..."
-docker volume prune -f 2>/dev/null || true
-
-# Start the container
+# Reconcile changed services without taking down unrelated relays or pruning volumes.
 echo "Starting cloudflared container..."
 docker compose up -d
 
