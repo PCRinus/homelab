@@ -11,6 +11,7 @@ services:
     networks:
       - media-net
       - monitoring_default
+      - ebooks_default
     # Metrics on 20241 are not published: the watchdog (media-net) and Gatus
     # (monitoring_default) read http://cloudflared:20241/metrics directly.
     dns: *public-dns
@@ -142,6 +143,8 @@ networks:
   media-net:
     external: true
   monitoring_default:
+    external: true
+  ebooks_default:
     external: true
   watchdog-docker-proxy:
     internal: true # Only the watchdog reaches its proxy

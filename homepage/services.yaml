@@ -145,6 +145,23 @@
         container: flaresolverr
         showStats: true
 
+- Ebooks:
+    - Calibre-Web Automated:
+        icon: mdi-book-open-page-variant
+        href: https://books.home-server.me
+        description: Browse and Read Books
+        server: my-docker
+        container: ebooks-cwa-1
+        showStats: true
+
+    - Shelfmark:
+        icon: mdi-book-search
+        href: https://shelfmark.home-server.me
+        description: Find and Request Books
+        server: my-docker
+        container: ebooks-shelfmark-1
+        showStats: true
+
 - Infrastructure:
     - AdGuard Home:
         icon: adguard-home.png

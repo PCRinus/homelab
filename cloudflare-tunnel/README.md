@@ -143,6 +143,8 @@ Current services exposed through the tunnel:
 | Hostname | Service | Port |
 |----------|---------|------|
 | `ha.home-server.me` | Home Assistant | 8123 |
+| `books.home-server.me` | Calibre-Web Automated (`cwa`) | 8083 |
+| `shelfmark.home-server.me` | Shelfmark | 8084 |
 | `legislation-relay.home-server.me` | Legislation relay (nginx) | 8080 |
 | `mmuncii-relay.home-server.me` | mmuncii.gov.ro relay (nginx) | 8080 |
 | `cdep-relay.home-server.me` | www.cdep.ro relay (nginx) | 8080 |
@@ -167,32 +169,10 @@ sudo docker compose down
 
 ### Adding New Services
 
-1. **Add to `config.yml`:**
-```yaml
-ingress:
-  - hostname: new-service.home-server.me
-    service: http://localhost:PORT
-  - hostname: ha.home-server.me
-    service: http://localhost:8123
-  - service: http_status:404
-```
-
-2. **Create DNS record in Terraform:**
-```hcl
-resource "cloudflare_dns_record" "new_service" {
-  zone_id = var.zone_id
-  name    = "new-service"
-  content = "0ba69785-f553-4e75-ae68-1f3f990e573d.cfargotunnel.com"
-  type    = "CNAME"
-  proxied = true
-}
-```
-
-3. **Apply changes:**
-```bash
-terraform apply
-sudo docker compose restart
-```
+1. Set up the service's Docker network before deploying cloudflared. For example, the [ebooks Stack](../ebooks/README.md) creates `ebooks_default`, which cloudflared joins as an external network.
+2. Add a proxied CNAME in [dns.tf](dns.tf) and a hostname rule before the final 404 in [tunnel.tf](tunnel.tf). Use the Docker service name and container port as the origin.
+3. Check that the [wildcard Access application](access.tf) covers the hostname. Add the HTTPS URL to [Homepage](../homepage/services.yaml) and update [the layout](../homepage/settings.yaml) for new groups.
+4. Review the Terraform plan on the PR. Merging to `main` applies Terraform and deploys Compose. Verify an anonymous request reaches the Access login and that the origin responds from the shared network.
 
 ## 🔧 Configuration Files
 
@@ -203,16 +183,12 @@ account_id = "your-account-id"
 domain     = "home-server.me"
 ```
 
-### config.yml
-- Used by cloudflared Docker container
-- Defines tunnel ingress rules locally
-- Must match tunnel config in Terraform for consistency
-
 ## 📊 Managed Resources
 
-### DNS Records (4)
+### DNS Records (selected)
 - `www.home-server.me` - A record pointing to `203.0.113.10`
 - `home-server.me` - CNAME to tunnel
+- `books.home-server.me` and `shelfmark.home-server.me` - CNAMEs to tunnel
 - `ha.home-server.me` - CNAME to tunnel
 - `legislation-relay.home-server.me` - CNAME to tunnel
 - `mmuncii-relay.home-server.me` - CNAME to tunnel
@@ -220,7 +196,7 @@ domain     = "home-server.me"
 
 ### Cloudflare Tunnel (1)
 - Tunnel: `homeserver` (`0ba69785-f553-4e75-ae68-1f3f990e573d`)
-- Tunnel Config: Remotely managed via Terraform (10 services)
+- Tunnel Config: Remotely managed via Terraform
 
 ### Zone Settings (3)
 - TLS 1.3: Enabled

@@ -62,6 +62,27 @@ resource "cloudflare_dns_record" "pulsarr" {
   comment = "Pulsarr media watchlist automation"
 }
 
+# Both dashboards use the wildcard protected_services Access application.
+resource "cloudflare_dns_record" "books" {
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.homeserver.id}.cfargotunnel.com"
+  name    = "books"
+  proxied = true
+  ttl     = 1
+  type    = "CNAME"
+  zone_id = var.zone_id
+  comment = "Calibre-Web Automated ebook library"
+}
+
+resource "cloudflare_dns_record" "shelfmark" {
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.homeserver.id}.cfargotunnel.com"
+  name    = "shelfmark"
+  proxied = true
+  ttl     = 1
+  type    = "CNAME"
+  zone_id = var.zone_id
+  comment = "Shelfmark ebook discovery and requests"
+}
+
 resource "cloudflare_dns_record" "tautulli" {
   content = "0ba69785-f553-4e75-ae68-1f3f990e573d.cfargotunnel.com"
   name    = "tautulli"

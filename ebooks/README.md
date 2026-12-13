@@ -15,18 +15,16 @@ source ../scripts/lib/compose-env.sh
 homelab_compose ps
 ```
 
-Startup creates private directories under `$DOCKER_DATA/ebooks`, pulls both pinned images and waits for their health checks. The usual start/stop scripts include this Stack. Reconcile uses cached images after first setup. No Cloudflare route, LAN listener, NAS media bind or connection to `media-net` is created.
+Startup creates private directories under `$DOCKER_DATA/ebooks`, pulls both pinned images and waits for their health checks. The usual start/stop scripts include this Stack. Reconcile uses cached images after first setup. Start this Stack before the Cloudflare Stack on a fresh Server. Only cloudflared joins the `ebooks_default` bridge from outside the Stack. Direct ports stay on loopback. Neither ebook service joins `media-net`.
 
-From your computer on Tailscale, forward the ports over SSH. Substitute the Server's tailnet name and SSH user if needed.
+## Browser access
 
-```bash
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8083:127.0.0.1:8083 -L 127.0.0.1:8084:127.0.0.1:8084 mircea@homeserver
-```
+Open [Homepage](https://home-server.me) and choose **Ebooks**. Both links use HTTPS and the existing [Cloudflare Access wildcard policy](../cloudflare-tunnel/access.tf). Sign in with an authorised Google account, then use the CWA account for either app. Browser access requires no SSH forwarding.
 
-1. Open [CWA](http://127.0.0.1:8083) immediately and change the [initial admin password](https://github.com/crocodilestick/Calibre-Web-Automated/blob/v4.0.8/README.md#default-admin-login) in the profile. Keep anonymous browsing and public registration off. The factory login works for **both** services until changed.
+1. Open [CWA](https://books.home-server.me) immediately and change the [initial admin password](https://github.com/crocodilestick/Calibre-Web-Automated/blob/v4.0.8/README.md#default-admin-login) in the profile. Keep anonymous browsing and public registration off. The factory login works for **both** services until changed.
 2. Add a dedicated reader in **Admin → Add New User**. Grant download and viewer permissions, enable Recent Books, and leave administration, uploads, edits and deletion off. Give the reader access only to the curated library.
 3. In CWA Settings keep automatic metadata fetching, automatic duplicate resolution and auto-send off. Disable the Kindle EPUB Fixer to avoid unnecessary changes. Keep originals separately. Use the duplicate manager to compare translations and ISBNs before merging.
-4. Sign in to [Shelfmark](http://127.0.0.1:8084) with your CWA admin account. Run **Settings → General → Test Calibre library**. [CWA authentication](https://github.com/calibrain/shelfmark/blob/v1.8.0/docs/users-and-requests.md) shares accounts and admin roles. Shelfmark reads the entire CWA config directory including its encryption key so it can see SQLite's live journal files. Treat both services as equally trusted. Restart Shelfmark after credential changes and verify the old login fails.
+4. Sign in to [Shelfmark](https://shelfmark.home-server.me) with your CWA admin account. Run **Settings → General → Test Calibre library**. [CWA authentication](https://github.com/calibrain/shelfmark/blob/v1.8.0/docs/users-and-requests.md) shares accounts and admin roles. Shelfmark reads the entire CWA config directory including its encryption key so it can see SQLite's live journal files. Treat both services as equally trusted. Restart Shelfmark after credential changes and verify the old login fails.
 
 ## Find and request a translation
 
@@ -52,7 +50,17 @@ Automatic downloads stay off. Shelfmark's matching rules consider title, author 
    The helper checks each ZIP entry for corruption and limits the uncompressed book to 512 MiB. Use a filename without a leading dot. The package metadata must specify only `ro`, `ro-RO`, `ro-MD`, `ron` or `rum`. The helper rejects ambiguous, missing or English language tags, recognised fixed-layout markers and encryption (including some font obfuscation). It cannot verify the prose or detect every scanned book. Never relabel an English edition to pass the check.
 3. The helper atomically moves a copy into `ingest/`. **CWA consumes and deletes inbox files.** Keep downloads, originals and unfinished transfers out of it. Raw uploads and direct inbox writes bypass the checks. The SHA-256 receipts under `submitted/` prevent resubmitting identical bytes even after renaming. They track submissions, not successful imports. On failure check `homelab_compose logs --tail 100 cwa`, `cwa/processed_books/failed/` and the catalogue before using `--retry`.
 4. Verify the author, language, title and EPUB in CWA. Correct metadata manually. Add the book to a small reader shelf, e.g. **De citit**. For a manually obtained book use **Manually Mark as Approved** in the request review after verification. CWA imports do not close Shelfmark requests automatically.
-5. On the forwarded computer, open the CWA web library or add `http://127.0.0.1:8083/opds` to an OPDS client with the reader credentials. Browse Recent Books and download EPUB. Disconnect, open the local copy, increase font size, and check page turns and return to the last page. Never send OPDS Basic credentials over unprotected HTTP outside the SSH connection.
+5. Download the EPUB from [CWA](https://books.home-server.me) in a browser, or use [private OPDS](#private-opds) to browse Recent Books and download it. Disconnect, open the local copy, increase font size, and check page turns and return to the last page.
+
+## Private OPDS
+
+Cloudflare Access also protects `/opds`, Kobo and API paths. Clients that cannot complete the Google login need a private route. For OPDS, add `http://127.0.0.1:8083/opds` with the reader credentials on the computer running this SSH forward. Keep Basic authentication inside the encrypted connection. The forward also provides local dashboard access during a Cloudflare outage.
+
+From your computer on Tailscale, forward the ports over SSH. Substitute the Server's tailnet name and SSH user if needed.
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8083:127.0.0.1:8083 -L 127.0.0.1:8084:127.0.0.1:8084 mircea@homeserver
+```
 
 ## Why these two services
 
@@ -62,7 +70,7 @@ Both projects publish releases. [CWA](https://github.com/crocodilestick/Calibre-
 
 ## A future e-reader
 
-The SSH forward works on the computer running it. A stock reader on another Wi-Fi network cannot reach the Server's loopback address. No reader, public endpoint or SMTP credentials are needed today.
+The SSH forward works on the computer running it. A stock reader on another Wi-Fi network cannot reach the Server's loopback address. The public dashboard still requires an interactive Access login.
 
 | Option | What to set up later |
 | --- | --- |
@@ -87,7 +95,7 @@ Pause submissions and wait for an empty inbox. Run in Bash from `ebooks/` with t
   archive="$dest/ebooks-$(date -u +%Y%m%dT%H%M%SZ).tar.age"
   recipient=$(age-keygen -y "$key")
   trap 'homelab_compose up -d --pull never --wait' EXIT
-  homelab_compose down
+  homelab_compose stop
   tar -C "$DOCKER_DATA" -cf - ebooks | age -r "$recipient" -o "$archive"
   age -d -i "$key" "$archive" | tar -tf - >/dev/null
 )
@@ -106,4 +114,4 @@ python3 -B -m unittest discover -s ebooks -v
 
 On 2026-12-13 an isolated Compose run with CWA v4.0.8 and Shelfmark Lite v1.8.0 imported [Nuvele](https://www.gutenberg.org/ebooks/64597) and [Țara mea](https://www.gutenberg.org/ebooks/65565) (Nicolae Iorga translation). A non-admin account browsed Recent Books and downloaded both via OPDS. Both archives opened with Romanian metadata. Anonymous access returned 401. Shelfmark returned an owned match for Nuvele, accepted a reader request, denied reader access to the admin queue, and supported manual fulfilment. An encrypted cold restore retained both books, accounts and request history. CWA's default repeated import created a duplicate, and the final helper rejected a renamed copy. Check author display after import, especially long names from Gutenberg.
 
-Hardcover sync, third-party acquisition, physical reading, Kobo, email and the production deploy remain untested. Keep them separate from the verified OPDS path.
+The first production deployment passed its Docker health checks. Hardcover sync, third-party acquisition, physical reading, Kobo and email remain untested. Keep them separate from the verified OPDS path.

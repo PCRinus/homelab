@@ -12,6 +12,9 @@ layout:
   Media Management:
     style: row
     columns: 4
+  Ebooks:
+    style: row
+    columns: 2
   Infrastructure:
     style: row
     columns: 3

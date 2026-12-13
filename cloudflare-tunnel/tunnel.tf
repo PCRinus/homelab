@@ -20,6 +20,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "homeserver" {
       originRequest = {}
       service       = "http://pulsarr:3003"
       }, {
+      hostname      = "books.home-server.me"
+      originRequest = {}
+      service       = "http://cwa:8083"
+      }, {
+      hostname      = "shelfmark.home-server.me"
+      originRequest = {}
+      service       = "http://shelfmark:8084"
+      }, {
       hostname      = "sonarr.home-server.me"
       originRequest = {}
       service       = "http://sonarr:8989"
