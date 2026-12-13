@@ -42,6 +42,7 @@ echo
 # media-server last (owns media-net)
 STACKS=(
     "cloudflare-tunnel"
+    "ebooks"
     "home-assistant"
     "homepage"
     "monitoring"

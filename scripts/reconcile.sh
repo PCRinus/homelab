@@ -177,4 +177,9 @@ repair_homepage_mount
 compose_up home-assistant
 compose_up cloudflare-tunnel
 
+# Skip ebooks until ebooks/start.sh has initialized the CWA database.
+if [ -f "${DOCKER_DATA}/ebooks/cwa/app.db" ]; then
+    compose_up ebooks
+fi
+
 echo "Homelab boot reconciliation completed successfully"
