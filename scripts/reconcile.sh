@@ -176,5 +176,9 @@ compose_up homepage homepage homepage-docker-proxy
 repair_homepage_mount
 compose_up home-assistant
 compose_up cloudflare-tunnel
+# First deployment prepares private directories and pulls both images.
+if [ -f "${DOCKER_DATA}/ebooks/cwa/app.db" ]; then
+    compose_up ebooks
+fi
 
 echo "Homelab boot reconciliation completed successfully"

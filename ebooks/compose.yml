@@ -1,0 +1,51 @@
+# The Stack uses its own bridge. Connect through SSH over Tailscale.
+x-common: &common
+  PUID: ${PUID:?set PUID}
+  PGID: ${PGID:?set PGID}
+  TZ: ${TZ:?set TZ}
+
+services:
+  cwa:
+    image: crocodilestick/calibre-web-automated:v4.0.8
+    restart: unless-stopped
+    environment:
+      <<: *common
+    ports:
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - ${DOCKER_DATA:?set DOCKER_DATA}/ebooks/cwa:/config
+      - ${DOCKER_DATA}/ebooks/library:/calibre-library
+      - ${DOCKER_DATA}/ebooks/ingest:/cwa-book-ingest
+
+  shelfmark:
+    image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
+    restart: unless-stopped
+    depends_on:
+      cwa:
+        condition: service_healthy
+    environment:
+      <<: *common
+      UMASK: "0077"
+      AUTH_METHOD: cwa
+      ONBOARDING: "false"
+      SEARCH_MODE: universal
+      METADATA_PROVIDER: openlibrary
+      OPENLIBRARY_ENABLED: "true"
+      BOOK_LANGUAGE: ro
+      SUPPORTED_FORMATS: epub
+      LIBRARY_CHECK_CALIBRE_ENABLED: "true"
+      REQUESTS_ENABLED: "true"
+      REQUEST_POLICY_DEFAULT_EBOOK: request_book
+      REQUEST_POLICY_DEFAULT_AUDIOBOOK: blocked
+      HARDCOVER_SYNC_CONTENT_TYPE: ebook
+      AUTO_DOWNLOAD_ENABLED: "false"
+      DIRECT_DOWNLOAD_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8084:8084"
+    volumes:
+      - ${DOCKER_DATA}/ebooks/shelfmark:/config
+      # Keep the SQLite WAL files visible for account and ownership checks.
+      - ${DOCKER_DATA}/ebooks/cwa:/auth:ro
+      - ${DOCKER_DATA}/ebooks/library:/calibre-library:ro
+      # Never deliver unreviewed downloads into the destructive CWA inbox.
+      - ${DOCKER_DATA}/ebooks/review:/books

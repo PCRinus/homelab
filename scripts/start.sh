@@ -121,6 +121,7 @@ STACKS=(
     "monitoring"
     "homepage"
     "home-assistant"
+    "ebooks"
     "cloudflare-tunnel"
 )
 

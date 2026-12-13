@@ -161,6 +161,7 @@ See [specs/migration-runbook.md](specs/migration-runbook.md) for the recommended
 | Directory | Services | Description |
 |-----------|----------|-------------|
 | `media-server/` | Plex, Sonarr, Radarr, Prowlarr, qBittorrent, Pulsarr, Bazarr, Tautulli, FlareSolverr | Media management and streaming |
+| [`ebooks/`](ebooks/README.md) | Calibre-Web Automated, Shelfmark | Private Romanian EPUB library, requests and OPDS over SSH |
 | `cloudflare-tunnel/` | Cloudflared + watchdog, legislation relay | Zero Trust tunnel for external access |
 | `homepage/` | Homepage dashboard | Service dashboard with widgets |
 | `home-assistant/` | Home Assistant | Smart home automation |
@@ -304,7 +305,7 @@ Update the `group_add` GID in `media-server/compose.yml` if it differs from `993
 
 ## Network
 
-All services that need inter-container communication join the `media-net` external network:
+The ebooks Stack uses a separate bridge and publishes only on loopback. Services that communicate across media Stacks use the `media-net` external network.
 
 ```bash
 docker network create media-net
