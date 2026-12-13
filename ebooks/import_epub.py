@@ -18,9 +18,13 @@ ROMANIAN = {"ro", "ro-ro", "ro-md", "ron", "rum"}
 
 
 def read_metadata(archive, name):
-    if archive.getinfo(name).file_size > 4 * 1024 * 1024:
+    try:
+        entry = archive.getinfo(name)
+    except KeyError as exc:
+        raise ValueError(f"missing required EPUB entry: {name}") from exc
+    if entry.file_size > 4 * 1024 * 1024:
         raise ValueError(f"oversized metadata entry: {name}")
-    return archive.read(name)
+    return archive.read(entry)
 
 
 def validate(archive):
@@ -36,7 +40,10 @@ def validate(archive):
     roots = container.findall(f"{CONTAINER}rootfiles/{CONTAINER}rootfile")
     if len(roots) != 1:
         raise ValueError("expected one EPUB rendition")
-    package = ET.fromstring(read_metadata(archive, roots[0].attrib["full-path"]))
+    package_path = roots[0].get("full-path")
+    if not package_path:
+        raise ValueError("missing rootfile full-path in META-INF/container.xml")
+    package = ET.fromstring(read_metadata(archive, package_path))
     metadata = package.find(f"{OPF}metadata")
     if metadata is None or package.tag != f"{OPF}package":
         raise ValueError("missing EPUB metadata")
@@ -99,6 +106,6 @@ if __name__ == "__main__":
         parser.error("set DOCKER_DATA first")
     try:
         book = stage(args.epub, Path(os.environ["DOCKER_DATA"]) / "ebooks", args.retry)
-    except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError, NotImplementedError) as exc:
+    except (OSError, ValueError, BadZipFile, ET.ParseError, NotImplementedError) as exc:
         parser.error(f"not queued: {exc}")
     print(f"Queued {book!r}. Verify the edition in CWA before delivery.")

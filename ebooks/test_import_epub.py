@@ -78,6 +78,31 @@ class ImportTest(unittest.TestCase):
                     stage(self.source, self.root)
         self.assertEqual(list(self.ingest.iterdir()), [])
 
+    def test_missing_metadata_identifies_the_entry(self):
+        self.write_book("ro")
+        with ZipFile(self.source) as archive:
+            entries = {name: archive.read(name) for name in archive.namelist()}
+        for missing in ("mimetype", "META-INF/container.xml", "Book/content.opf"):
+            with self.subTest(missing=missing):
+                with ZipFile(self.source, "w") as archive:
+                    for name, data in entries.items():
+                        if name != missing:
+                            archive.writestr(name, data)
+                with self.assertRaises(ValueError) as error:
+                    stage(self.source, self.root)
+                self.assertEqual(str(error.exception), f"missing required EPUB entry: {missing}")
+        self.assertEqual(list(self.ingest.iterdir()), [])
+
+    def test_missing_package_path(self):
+        with ZipFile(self.source, "w") as archive:
+            archive.writestr("mimetype", "application/epub+zip")
+            archive.writestr("META-INF/container.xml", """
+                <container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                <rootfiles><rootfile/></rootfiles></container>""")
+        with self.assertRaisesRegex(ValueError, "missing rootfile full-path"):
+            stage(self.source, self.root)
+        self.assertEqual(list(self.ingest.iterdir()), [])
+
     def test_unsupported_files_do_not_reach_ingest(self):
         self.write_book("ro", encrypted=True)
         with self.assertRaisesRegex(ValueError, "encryption"):

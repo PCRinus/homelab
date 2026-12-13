@@ -1,15 +1,12 @@
 # The Stack uses its own bridge. Connect through SSH over Tailscale.
-x-common: &common
-  PUID: ${PUID:?set PUID}
-  PGID: ${PGID:?set PGID}
-  TZ: ${TZ:?set TZ}
-
 services:
   cwa:
     image: crocodilestick/calibre-web-automated:v4.0.8
     restart: unless-stopped
     environment:
-      <<: *common
+      - PUID
+      - PGID
+      - TZ
     ports:
       - "127.0.0.1:8083:8083"
     volumes:
@@ -24,22 +21,24 @@ services:
       cwa:
         condition: service_healthy
     environment:
-      <<: *common
-      UMASK: "0077"
-      AUTH_METHOD: cwa
-      ONBOARDING: "false"
-      SEARCH_MODE: universal
-      METADATA_PROVIDER: openlibrary
-      OPENLIBRARY_ENABLED: "true"
-      BOOK_LANGUAGE: ro
-      SUPPORTED_FORMATS: epub
-      LIBRARY_CHECK_CALIBRE_ENABLED: "true"
-      REQUESTS_ENABLED: "true"
-      REQUEST_POLICY_DEFAULT_EBOOK: request_book
-      REQUEST_POLICY_DEFAULT_AUDIOBOOK: blocked
-      HARDCOVER_SYNC_CONTENT_TYPE: ebook
-      AUTO_DOWNLOAD_ENABLED: "false"
-      DIRECT_DOWNLOAD_ENABLED: "false"
+      - PUID
+      - PGID
+      - TZ
+      - UMASK=0077
+      - AUTH_METHOD=cwa
+      - ONBOARDING=false
+      - SEARCH_MODE=universal
+      - METADATA_PROVIDER=openlibrary
+      - OPENLIBRARY_ENABLED=true
+      - BOOK_LANGUAGE=ro
+      - SUPPORTED_FORMATS=epub
+      - LIBRARY_CHECK_CALIBRE_ENABLED=true
+      - REQUESTS_ENABLED=true
+      - REQUEST_POLICY_DEFAULT_EBOOK=request_book
+      - REQUEST_POLICY_DEFAULT_AUDIOBOOK=blocked
+      - HARDCOVER_SYNC_CONTENT_TYPE=ebook
+      - AUTO_DOWNLOAD_ENABLED=false
+      - DIRECT_DOWNLOAD_ENABLED=false
     ports:
       - "127.0.0.1:8084:8084"
     volumes:
