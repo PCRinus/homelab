@@ -9,11 +9,13 @@ from pathlib import Path
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
+import zlib
 from zipfile import BadZipFile, ZipFile
 
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
 CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
+MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 ROMANIAN = {"ro", "ro-ro", "ro-md", "ron", "rum"}
 
 
@@ -31,6 +33,8 @@ def validate(archive):
     names = archive.namelist()
     if len(set(names)) != len(names):
         raise ValueError("ambiguous EPUB with duplicate entries")
+    if sum(entry.file_size for entry in archive.infolist()) > MAX_UNCOMPRESSED_BYTES:
+        raise ValueError("EPUB exceeds the 512 MiB uncompressed size limit")
     if "META-INF/encryption.xml" in names or any(i.flag_bits & 1 for i in archive.infolist()):
         raise ValueError("encryption declared, use the authorised reading app")
     if read_metadata(archive, "mimetype") != b"application/epub+zip":
@@ -52,6 +56,7 @@ def validate(archive):
         raise ValueError(f"expected only Romanian, found {sorted(languages)}")
     if any(
         (el.get("property") == "rendition:layout" and (el.text or "").strip() == "pre-paginated")
+        or (el.get("name") == "fixed-layout" and el.get("content", "").lower() == "true")
         or "rendition:layout-pre-paginated" in el.get("properties", "").split()
         for el in package.iter()
     ):
@@ -59,12 +64,18 @@ def validate(archive):
     title = metadata.findtext(f"{DC}title", "").strip()
     if not title or package.find(f"{OPF}spine/{OPF}itemref") is None:
         raise ValueError("missing title or reading order")
+    # Check chapter and resource CRCs before recording a submission.
+    corrupt = archive.testzip()
+    if corrupt is not None:
+        raise ValueError(f"corrupt EPUB entry: {corrupt}")
     return title
 
 
 def stage(source, root, retry=False):
     if source.suffix.lower() != ".epub" or not source.is_file():
         raise ValueError("supply a completed .epub file")
+    if source.name.startswith("."):
+        raise ValueError("rename the hidden file before importing")
     # Validate exactly the bytes that will be imported. CWA consumes the copy.
     # Rename on the same filesystem so its watcher never sees a partial file.
     with tempfile.TemporaryDirectory(dir=root) as work:
@@ -106,6 +117,8 @@ if __name__ == "__main__":
         parser.error("set DOCKER_DATA first")
     try:
         book = stage(args.epub, Path(os.environ["DOCKER_DATA"]) / "ebooks", args.retry)
-    except (OSError, ValueError, BadZipFile, ET.ParseError, NotImplementedError) as exc:
+    except (
+        OSError, ValueError, BadZipFile, ET.ParseError, NotImplementedError, zlib.error, EOFError
+    ) as exc:
         parser.error(f"not queued: {exc}")
     print(f"Queued {book!r}. Verify the edition in CWA before delivery.")

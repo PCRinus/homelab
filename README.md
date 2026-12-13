@@ -305,11 +305,13 @@ Update the `group_add` GID in `media-server/compose.yml` if it differs from `993
 
 ## Network
 
-The ebooks Stack uses a separate bridge and publishes only on loopback. Services that communicate across media Stacks use the `media-net` external network.
+Services that communicate across media Stacks use the `media-net` external network.
 
 ```bash
 docker network create media-net
 ```
+
+The ebooks Stack uses a separate bridge and publishes only on loopback.
 
 ### Server NIC
 

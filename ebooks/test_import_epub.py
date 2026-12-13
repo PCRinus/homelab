@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import BadZipFile, ZipFile
 
 from import_epub import stage
@@ -103,11 +104,38 @@ class ImportTest(unittest.TestCase):
             stage(self.source, self.root)
         self.assertEqual(list(self.ingest.iterdir()), [])
 
+    def test_corrupt_chapter_is_rejected_before_submission(self):
+        self.write_book("ro")
+        with ZipFile(self.source, "a") as archive:
+            archive.writestr("Book/chapter.xhtml", b"<p>Chapter data</p>")
+        # Change the stored chapter without updating the ZIP checksum.
+        original = self.source.read_bytes()
+        self.source.write_bytes(original.replace(b"Chapter data", b"Chapter fail"))
+        with self.assertRaisesRegex(ValueError, "corrupt EPUB entry: Book/chapter.xhtml"):
+            stage(self.source, self.root)
+        self.assertEqual(list(self.ingest.iterdir()), [])
+        self.assertFalse((self.root / "submitted").exists())
+
+    def test_uncompressed_size_checked_before_reading_contents(self):
+        self.write_book("ro")
+        with patch("import_epub.MAX_UNCOMPRESSED_BYTES", 32):
+            with self.assertRaisesRegex(ValueError, "uncompressed size"):
+                stage(self.source, self.root)
+
+    def test_hidden_file_is_not_queued(self):
+        self.write_book("ro")
+        with self.assertRaisesRegex(ValueError, "hidden file"):
+            stage(self.source.rename(self.root / ".book.epub"), self.root)
+        self.assertEqual(list(self.ingest.iterdir()), [])
+
     def test_unsupported_files_do_not_reach_ingest(self):
         self.write_book("ro", encrypted=True)
         with self.assertRaisesRegex(ValueError, "encryption"):
             stage(self.source, self.root)
         self.write_book("ro", layout='<meta property="rendition:layout">pre-paginated</meta>')
+        with self.assertRaisesRegex(ValueError, "fixed-layout"):
+            stage(self.source, self.root)
+        self.write_book("ro", layout='<meta name="fixed-layout" content="true"/>')
         with self.assertRaisesRegex(ValueError, "fixed-layout"):
             stage(self.source, self.root)
         self.source.write_bytes(b"not a zip")

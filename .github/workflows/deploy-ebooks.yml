@@ -23,7 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: DOCKER_DATA="$RUNNER_TEMP" docker compose --env-file .env.example -f ebooks/compose.yml config -q
-      - run: bash -n ebooks/start.sh
+      - name: Check startup, shutdown and Reconcile scripts
+        run: |
+          for script in ebooks/start.sh scripts/{start,stop,reconcile}.sh; do
+            bash -n "$script"
+          done
       - run: python3 -B -m unittest discover -s ebooks -v
 
   deploy:
