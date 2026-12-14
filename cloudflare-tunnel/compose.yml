@@ -9,9 +9,14 @@ services:
     container_name: cloudflared
     restart: unless-stopped
     networks:
-      - media-net
-      - monitoring_default
-      - ebooks_default
+      # media-net must stay the default gateway. Home Assistant runs on host
+      # networking and only trusts X-Forwarded-For from 172.18.0.0/16
+      # (home-assistant/trusted_proxies.yaml). Without a priority Docker can pick
+      # another network's gateway, and the tunnel's requests then get a 400.
+      media-net:
+        gw_priority: 1
+      monitoring_default: {}
+      ebooks_default: {}
     # Metrics on 20241 are not published: the watchdog (media-net) and Gatus
     # (monitoring_default) read http://cloudflared:20241/metrics directly.
     dns: *public-dns

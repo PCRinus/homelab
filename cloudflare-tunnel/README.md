@@ -169,7 +169,7 @@ sudo docker compose down
 
 ### Adding New Services
 
-1. Set up the service's Docker network before deploying cloudflared. For example, the [ebooks Stack](../ebooks/README.md) creates `ebooks_default`, which cloudflared joins as an external network.
+1. Set up the service's Docker network before deploying cloudflared. For example, the [ebooks Stack](../ebooks/README.md) creates `ebooks_default`, which cloudflared joins as an external network. Add it without a `gw_priority`: `media-net` keeps the default gateway so Home Assistant, on host networking, still sees the tunnel's requests from a trusted proxy address.
 2. Add a proxied CNAME in [dns.tf](dns.tf) and a hostname rule before the final 404 in [tunnel.tf](tunnel.tf). Use the Docker service name and container port as the origin.
 3. Check that the [wildcard Access application](access.tf) covers the hostname. Add the HTTPS URL to [Homepage](../homepage/services.yaml) and update [the layout](../homepage/settings.yaml) for new groups.
 4. Review the Terraform plan on the PR. Merging to `main` applies Terraform and deploys Compose. Verify an anonymous request reaches the Access login and that the origin responds from the shared network.
