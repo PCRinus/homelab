@@ -3,7 +3,7 @@
 # (scripts/lib/compose-env.sh); a name missing there is left out, not set empty.
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.12.0
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
     container_name: homeassistant
     network_mode: host
     dns:
