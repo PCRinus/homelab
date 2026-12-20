@@ -218,7 +218,7 @@ services:
       start_period: 120s
 
   bazarr:
-    image: ghcr.io/hotio/bazarr:release-1.6.2
+    image: ghcr.io/hotio/bazarr:release-1.6.3
     container_name: bazarr
     environment:
       - PUID
@@ -239,7 +239,7 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:6767/ping"]
 
   tautulli:
-    image: lscr.io/linuxserver/tautulli:2.19.1
+    image: lscr.io/linuxserver/tautulli:2.19.2
     container_name: tautulli
     environment:
       - PUID
@@ -280,7 +280,7 @@ services:
   # is replayed first so Dozzle history survives; replayed lines carry the
   # replay time as their Docker timestamp, but keep Plex's own timestamp text.
   plex-log-media-server:
-    image: alpine:3.24
+    image: alpine:3.25
     container_name: plex-log-media-server
     init: true # Forward SIGTERM so `docker stop` doesn't wait for the kill timeout
     environment:
@@ -325,7 +325,7 @@ services:
       - "dozzle.enable=true"
 
   plex-log-transcoder-statistics:
-    image: alpine:3.24
+    image: alpine:3.25
     container_name: plex-log-transcoder-statistics
     command:
       - /bin/sh
@@ -343,7 +343,7 @@ services:
       - "dozzle.enable=true"
 
   plex-log-scanner-matcher:
-    image: alpine:3.24
+    image: alpine:3.25
     container_name: plex-log-scanner-matcher
     command:
       - /bin/sh
@@ -364,7 +364,7 @@ services:
   # Run manually: docker compose run --rm configarr
   # Or scheduled via cron on host
   configarr:
-    image: ghcr.io/raydak-labs/configarr:1.41.1
+    image: ghcr.io/raydak-labs/configarr:1.43.0
     container_name: configarr
     # No environment: API keys come from configarr/secrets.yml, and the weekly
     # sync (sync-configarr.yml) runs plain `docker compose run` without the env file.
@@ -380,7 +380,7 @@ services:
   # Creates an outbound tunnel from this server to the Pangolin VPS,
   # enabling remote access to Plex (and other services) bypassing CGNAT
   newt:
-    image: fosrl/newt:1.20.1
+    image: fosrl/newt:1.22.2
     container_name: newt
     environment:
       - TZ
@@ -413,7 +413,7 @@ services:
   # (process: false) and sends no notification about bad files in that mode,
   # so this reads its API instead. See checkrr/README.md.
   checkrr-report:
-    image: python:3.14.10-alpine3.24
+    image: python:3.15.3-alpine3.24
     container_name: checkrr-report
     init: true
     entrypoint: ["python3", "-u", "/app/report.py"]
