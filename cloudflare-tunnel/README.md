@@ -7,7 +7,7 @@ This directory contains the infrastructure-as-code setup for managing Cloudflare
 ```
 cloudflare-tunnel/
 ├── compose.yml              # Docker Compose for running cloudflared
-├── legislation-relay.conf   # nginx config for the legislatie.just.ro relay
+├── legislation-relay.mjs    # The legislatie.just.ro relay (Node script)
 ├── mmuncii-relay.conf       # nginx config for the mmuncii.gov.ro relay
 ├── cdep-relay.conf          # nginx config for the www.cdep.ro relay
 ├── tunnel-token            # Tunnel authentication token (gitignored)
@@ -145,7 +145,7 @@ Current services exposed through the tunnel:
 | `ha.home-server.me` | Home Assistant | 8123 |
 | `books.home-server.me` | Calibre-Web Automated (`cwa`) | 8083 |
 | `shelfmark.home-server.me` | Shelfmark | 8084 |
-| `legislation-relay.home-server.me` | Legislation relay (nginx) | 8080 |
+| `legislation-relay.home-server.me` | Legislation relay (Node) | 8080 |
 | `mmuncii-relay.home-server.me` | mmuncii.gov.ro relay (nginx) | 8080 |
 | `cdep-relay.home-server.me` | www.cdep.ro relay (nginx) | 8080 |
 
@@ -417,9 +417,12 @@ resource "cloudflare_zero_trust_access_application" "myservice_bypass" {
 
 `legislation-relay.home-server.me` lets the ssm-usor Cloudflare Workers (production and non-production, in another Cloudflare account) fetch pages of `legislatie.just.ro`. The portal refuses requests from Cloudflare's and other datacenter networks, so the Worker sends them through this home server's residential address instead.
 
-- **Container**: `legislation-relay` (`nginx:1.31.10-alpine`, uses the image's own CA bundle), port 8080 on `media-net`, config in `legislation-relay.conf`
-- **What it does**: forwards every request (method, path, query, body, `User-Agent`) to `https://legislatie.just.ro` and returns the response untouched, redirects included, apart from an added `Cache-Control: no-transform` that keeps the zone's email obfuscation from rewriting the HTML (all three relays send it). No caching. `/healthz` answers locally for the container healthcheck.
-- **No secrets on the server**: nothing in `.env`, nothing in the nginx config. Authentication happens at Cloudflare's edge.
+- **Container**: `legislation-relay` (`node:24.24.0-alpine`, no dependencies), port 8080 on `media-net`, script in `legislation-relay.mjs`
+- **What it does**: forwards every request (method, path, query, body, `User-Agent`) to `https://legislatie.just.ro` and returns the response, redirects included. No caching. `/healthz` answers locally for the container healthcheck.
+- **The browser check**: since 2026-12-21 the portal sits behind a Cloudflare check that only a browser passes. When a response carries `cf-mitigated: challenge`, the relay asks `flaresolverr` (in `media-server/`) for a pass, repeats the request once with the pass's cookie and user agent, and keeps the pass in memory until the portal refuses it. Solving takes about 10 seconds. After a failed attempt it returns the portal's own 403 and waits 5 minutes before trying again. While the portal shows no check, requests keep the caller's own `User-Agent` and FlareSolverr is not used.
+- **No secrets on the server**: nothing in `.env`, nothing in the script. Authentication happens at Cloudflare's edge.
+- **After editing the script**: `docker compose up -d` does not notice the change; run `docker compose up -d --force-recreate legislation-relay`.
+- **Logs**: `docker logs legislation-relay` shows each request with its status, and whether the check was passed.
 
 ### How the Worker authenticates
 
