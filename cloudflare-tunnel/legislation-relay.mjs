@@ -53,9 +53,9 @@ async function solve() {
   const { status, message, solution } = await response.json();
   if (status !== 'ok') throw new Error(message);
   const clearance = solution.cookies.find((cookie) => cookie.name === 'cf_clearance');
-  if (!clearance) throw new Error('FlareSolverr returned no cf_clearance cookie');
+  if (!clearance || !solution.userAgent) throw new Error('FlareSolverr returned no usable pass');
   // Cloudflare ties the cookie to the browser's user agent and to this address.
-  return { cookie: `cf_clearance=${clearance.value}`, userAgent: solution.userAgent };
+  return { cookie: `cf_clearance=${clearance.value}`, userAgent: solution.userAgent, worked: false };
 }
 
 async function renewPass(refused) {
@@ -124,18 +124,18 @@ const orAborted = (promise, signal) =>
 
 async function readPortal(asked) {
   const { method, url, signal } = asked;
-  let renewed = false;
   let waited = false;
   for (;;) {
     const used = pass;
     const answer = await askPortal(asked, used);
     if (answer.headers['cf-mitigated'] === 'challenge') {
-      if (renewed) {
+      // The solve may have been for an earlier caller that has left since.
+      if (used && used === pass && !used.worked) {
         log('the portal refused the new pass');
-        if (pass === used) lastFailedSolve = Date.now();
+        pass = null;
+        lastFailedSolve = Date.now();
         return answer;
       }
-      renewed = true;
       if (!(await orAborted(renewPass(used), signal))) return answer;
     } else if (answer.status === 429 && !waited) {
       waited = true;
@@ -144,6 +144,7 @@ async function readPortal(asked) {
       log(`${method} ${url} 429, Retry-After ${retryAfter ?? 'not given'}: again in ${waitMs} ms`);
       await wait(waitMs, undefined, { signal });
     } else {
+      if (used && answer.status !== 429) used.worked = true;
       return answer;
     }
   }
