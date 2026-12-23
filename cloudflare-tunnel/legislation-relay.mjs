@@ -10,6 +10,10 @@ const solveTimeoutMs = 60_000;
 // A nightly run asks for about 130 pages; without this pause each one would start its own browser
 // when the check cannot be passed.
 const failedSolvePauseMs = 5 * 60_000;
+// The portal turns away the odd request even at a slow pace, for a second or two. ssm-usor gives up
+// on a request after 30 seconds, so the wait stays short whatever Retry-After says.
+const busyWaitMs = 5_000;
+const maxBusyWaitMs = 10_000;
 const maxBodyBytes = 1024 * 1024;
 
 const requestHeaders = ['accept', 'accept-encoding', 'accept-language', 'content-type', 'user-agent'];
@@ -23,6 +27,7 @@ const droppedResponseHeaders = new Set([
   'upgrade',
 ]);
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (message) => console.log(`${new Date().toISOString()} ${message}`);
 
 let pass = null;
@@ -108,14 +113,23 @@ async function relay(incoming, outgoing) {
   }
   const { method, url, headers } = incoming;
   const asked = { method, url, headers, body };
-  const used = pass;
+  let used = pass;
   let answer = await askPortal(asked, used);
   if (answer.headers['cf-mitigated'] === 'challenge') {
     const fresh = await renewPass(used);
     if (fresh) {
       answer.resume();
-      answer = await askPortal(asked, fresh);
+      used = fresh;
+      answer = await askPortal(asked, used);
     }
+  }
+  if (answer.statusCode === 429) {
+    const retryAfter = answer.headers['retry-after'];
+    const waitMs = Math.min(Number(retryAfter) * 1000 || busyWaitMs, maxBusyWaitMs);
+    log(`${method} ${url} 429, Retry-After ${retryAfter ?? 'not given'}: again in ${waitMs} ms`);
+    answer.resume();
+    await wait(waitMs);
+    answer = await askPortal(asked, used);
   }
   log(`${method} ${url} ${answer.statusCode}`);
   outgoing.writeHead(
