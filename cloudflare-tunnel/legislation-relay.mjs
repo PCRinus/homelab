@@ -1,34 +1,38 @@
 import http from 'node:http';
 import https from 'node:https';
+import { setTimeout as wait } from 'node:timers/promises';
 
 const portalHost = 'legislatie.just.ro';
 // The home page is not behind the check, and a pass picked up there is refused on the law pages.
 const checkedPage = `https://${portalHost}/Public/DetaliiDocument/73657`;
 const solverUrl = process.env.FLARESOLVERR_URL ?? 'http://flaresolverr:8191/v1';
-const portalTimeoutMs = 35_000;
+// For everything one request needs; ssm-usor stops listening after 30 seconds.
+const requestTimeoutMs = 35_000;
 const solveTimeoutMs = 60_000;
 // A nightly run asks for about 130 pages; without this pause each one would start its own browser
 // when the check cannot be passed.
 const failedSolvePauseMs = 5 * 60_000;
-// The portal turns away the odd request even at a slow pace, for a second or two. ssm-usor gives up
-// on a request after 30 seconds, so the wait stays short whatever Retry-After says.
+// The portal turns away the odd request even at a slow pace, for a second or two. The wait stays
+// inside requestTimeoutMs whatever Retry-After says.
 const busyWaitMs = 5_000;
 const maxBusyWaitMs = 10_000;
 const maxBodyBytes = 1024 * 1024;
 
 const requestHeaders = ['accept', 'accept-encoding', 'accept-language', 'content-type', 'user-agent'];
-const droppedResponseHeaders = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'set-cookie',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-]);
+const responseHeaders = [
+  'cf-mitigated',
+  'content-encoding',
+  'content-language',
+  'content-type',
+  'etag',
+  'last-modified',
+  'location',
+  'retry-after',
+];
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (message) => console.log(`${new Date().toISOString()} ${message}`);
+// fetch and an aborted request keep the actual reason in `cause`.
+const reason = ({ cause, message }) => cause?.message || cause?.code || message;
 
 let pass = null;
 let solving = null;
@@ -57,14 +61,15 @@ async function solve() {
 async function renewPass(refused) {
   if (pass !== refused) return pass;
   if (Date.now() - lastFailedSolve < failedSolvePauseMs) return null;
+  const started = Date.now();
   solving ??= solve()
     .then((fresh) => {
-      log('passed the portal check');
+      log(`FlareSolverr got a pass in ${Date.now() - started} ms`);
       pass = fresh;
       return fresh;
     })
     .catch((error) => {
-      log(`could not pass the portal check: ${error.message}`);
+      log(`could not pass the portal check: ${reason(error)}`);
       lastFailedSolve = Date.now();
       return null;
     })
@@ -74,7 +79,7 @@ async function renewPass(refused) {
   return solving;
 }
 
-function askPortal({ method, url, headers, body }, currentPass) {
+function askPortal({ method, url, headers, body, signal }, currentPass) {
   const sent = { host: portalHost };
   for (const name of requestHeaders) if (headers[name]) sent[name] = headers[name];
   if (body.length > 0) sent['content-length'] = body.length;
@@ -85,61 +90,84 @@ function askPortal({ method, url, headers, body }, currentPass) {
   return new Promise((resolve, reject) => {
     const request = https.request(
       // media-net has no IPv6, so the pass is bound to the IPv4 address.
-      { host: portalHost, path: url, method, headers: sent, family: 4 },
-      resolve
+      { host: portalHost, path: url, method, headers: sent, family: 4, signal },
+      (answer) => {
+        readBody(answer).then(
+          (content) => resolve({ status: answer.statusCode, headers: answer.headers, content }),
+          reject
+        );
+      }
     );
-    request.setTimeout(portalTimeoutMs, () => request.destroy(new Error('the portal timed out')));
     request.on('error', reject);
     request.end(body);
   });
 }
 
-async function readBody(incoming) {
+async function readBody(incoming, maxBytes = Infinity) {
   const chunks = [];
   let size = 0;
   for await (const chunk of incoming) {
     size += chunk.length;
-    if (size > maxBodyBytes) return null;
+    if (size > maxBytes) return null;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
 }
 
+// The solve goes on when one caller leaves: the pass serves the requests after it.
+const orAborted = (promise, signal) =>
+  new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    promise.then(resolve, reject);
+  });
+
+async function readPortal(asked) {
+  const { method, url, signal } = asked;
+  let renewed = false;
+  let waited = false;
+  for (;;) {
+    const used = pass;
+    const answer = await askPortal(asked, used);
+    if (answer.headers['cf-mitigated'] === 'challenge') {
+      if (renewed) {
+        log('the portal refused the new pass');
+        if (pass === used) lastFailedSolve = Date.now();
+        return answer;
+      }
+      renewed = true;
+      if (!(await orAborted(renewPass(used), signal))) return answer;
+    } else if (answer.status === 429 && !waited) {
+      waited = true;
+      const retryAfter = answer.headers['retry-after'];
+      const waitMs = Math.min(Number(retryAfter) * 1000 || busyWaitMs, maxBusyWaitMs);
+      log(`${method} ${url} 429, Retry-After ${retryAfter ?? 'not given'}: again in ${waitMs} ms`);
+      await wait(waitMs, undefined, { signal });
+    } else {
+      return answer;
+    }
+  }
+}
+
 async function relay(incoming, outgoing) {
-  const body = await readBody(incoming);
+  const callerLeft = new AbortController();
+  outgoing.on('close', () => {
+    if (!outgoing.writableFinished) callerLeft.abort(new Error('the caller left'));
+  });
+  const body = await readBody(incoming, maxBodyBytes);
   if (!body) {
     outgoing.writeHead(413).end();
     return;
   }
   const { method, url, headers } = incoming;
-  const asked = { method, url, headers, body };
-  let used = pass;
-  let answer = await askPortal(asked, used);
-  if (answer.headers['cf-mitigated'] === 'challenge') {
-    const fresh = await renewPass(used);
-    if (fresh) {
-      answer.resume();
-      used = fresh;
-      answer = await askPortal(asked, used);
-    }
-  }
-  if (answer.statusCode === 429) {
-    const retryAfter = answer.headers['retry-after'];
-    const waitMs = Math.min(Number(retryAfter) * 1000 || busyWaitMs, maxBusyWaitMs);
-    log(`${method} ${url} 429, Retry-After ${retryAfter ?? 'not given'}: again in ${waitMs} ms`);
-    answer.resume();
-    await wait(waitMs);
-    answer = await askPortal(asked, used);
-  }
-  log(`${method} ${url} ${answer.statusCode}`);
-  outgoing.writeHead(
-    answer.statusCode,
-    Object.fromEntries(
-      Object.entries(answer.headers).filter(([name]) => !droppedResponseHeaders.has(name))
-    )
-  );
-  answer.on('error', () => outgoing.destroy());
-  answer.pipe(outgoing);
+  const signal = AbortSignal.any([callerLeft.signal, AbortSignal.timeout(requestTimeoutMs)]);
+  const answer = await readPortal({ method, url, headers, body, signal });
+  log(`${method} ${url} ${answer.status}`);
+  // The zone obfuscates email addresses in the HTML it proxies; no-transform keeps Cloudflare from
+  // rewriting the law's text.
+  const sent = { 'cache-control': 'no-transform' };
+  for (const name of responseHeaders) if (answer.headers[name]) sent[name] = answer.headers[name];
+  outgoing.writeHead(answer.status, sent).end(answer.content);
 }
 
 const server = http.createServer((incoming, outgoing) => {
@@ -148,11 +176,10 @@ const server = http.createServer((incoming, outgoing) => {
     return;
   }
   relay(incoming, outgoing).catch((error) => {
-    log(`${incoming.method} ${incoming.url} failed: ${error.message}`);
-    if (outgoing.headersSent) outgoing.destroy();
-    else outgoing.writeHead(502).end();
+    log(`${incoming.method} ${incoming.url} failed: ${reason(error)}`);
+    outgoing.writeHead(502).end();
   });
 });
 
-server.listen(8080);
+server.listen(8080, () => log('listening on 8080'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));

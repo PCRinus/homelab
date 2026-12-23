@@ -417,12 +417,12 @@ resource "cloudflare_zero_trust_access_application" "myservice_bypass" {
 
 `legislation-relay.home-server.me` lets the ssm-usor Cloudflare Workers (production and non-production, in another Cloudflare account) fetch pages of `legislatie.just.ro`. The portal refuses requests from Cloudflare's and other datacenter networks, so the Worker sends them through this home server's residential address instead.
 
-- **Container**: `legislation-relay` (`node:24.24.0-alpine`, no dependencies), port 8080 on `media-net`, script in `legislation-relay.mjs`
-- **What it does**: forwards every request (method, path, query, body, `User-Agent`) to `https://legislatie.just.ro` and returns the response, redirects included. No caching. `/healthz` answers locally for the container healthcheck.
-- **The browser check**: since 2026-12-21 the portal sits behind a Cloudflare check that only a browser passes. When a response carries `cf-mitigated: challenge`, the relay asks `flaresolverr` (in `media-server/`) for a pass, repeats the request once with the pass's cookie and user agent, and keeps the pass in memory until the portal refuses it. Solving takes about 10 seconds. After a failed attempt it returns the portal's own 403 and waits 5 minutes before trying again. While the portal shows no check, requests keep the caller's own `User-Agent` and FlareSolverr is not used.
+- **Container**: `legislation-relay` (Node, no dependencies), port 8080 on `media-net`, script in `legislation-relay.mjs`
+- **What it does**: forwards every request (method, path, query, body, `User-Agent`) to `https://legislatie.just.ro` and returns the response, redirects included, with `Cache-Control: no-transform` so the zone's email obfuscation can't rewrite the law's text. No caching. A request that takes over 35 seconds, or an answer cut off on the way, is a 502. `/healthz` answers locally for the container healthcheck.
+- **The browser check**: since 2026-12-21 the portal sits behind a Cloudflare check that only a browser passes. When a response carries `cf-mitigated: challenge`, the relay asks `flaresolverr` (in `media-server/`) for a pass, repeats the request once with the pass's cookie and user agent, and keeps the pass in memory until the portal refuses it. Solving takes 11 to 16 seconds. When FlareSolverr fails, or the portal refuses the new pass, the relay returns the portal's own 403 and waits 5 minutes before trying again. Until the first pass, requests keep the caller's own `User-Agent`.
 - **When the portal is busy**: it turns away the odd request with a 429, even at a slow pace. The relay waits (`Retry-After`, or 5 seconds, 10 at most) and asks once more.
 - **No secrets on the server**: nothing in `.env`, nothing in the script. Authentication happens at Cloudflare's edge.
-- **After editing the script**: `docker compose up -d` does not notice the change; run `docker compose up -d --force-recreate legislation-relay`.
+- **After editing the script**: `docker compose up -d` does not notice the change; `start.sh`, which every deploy runs, restarts the relay for it.
 - **Logs**: `docker logs legislation-relay` shows each request with its status, and whether the check was passed.
 
 ### How the Worker authenticates

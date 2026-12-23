@@ -23,18 +23,23 @@ echo "✓ Tunnel token file found and permissions set"
 echo "Starting cloudflared container..."
 docker compose up -d
 
+# Its script is bind-mounted, not baked in: up -d doesn't notice when only the script changed.
+echo "Restarting legislation-relay to pick up script changes..."
+docker compose restart legislation-relay
+
 # Wait a moment for the container to start
 sleep 3
 
 # Check container status
 echo ""
 echo "Container status:"
-docker ps --filter "name=cloudflared" --format "table {{.Names}}\t{{.Status}}\t{{.State}}"
+docker ps --filter "name=cloudflared" --filter "name=legislation-relay" --format "table {{.Names}}\t{{.Status}}\t{{.State}}"
 
 # Show recent logs
 echo ""
 echo "Recent logs:"
 docker logs cloudflared --tail 10
+docker logs legislation-relay --tail 3
 
 echo ""
 echo "✓ Cloudflared started successfully!"
