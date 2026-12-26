@@ -15,7 +15,7 @@ services:
       - ${DOCKER_DATA}/ebooks/ingest:/cwa-book-ingest
 
   shelfmark:
-    image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
+    image: ghcr.io/calibrain/shelfmark-lite:v1.9.1
     restart: unless-stopped
     depends_on:
       cwa:
