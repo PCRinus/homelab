@@ -20,7 +20,7 @@ x-healthcheck: &healthcheck
 
 services:
   qbittorrent:
-    image: ghcr.io/hotio/qbittorrent:release-5.3.1
+    image: ghcr.io/hotio/qbittorrent:release-5.3.2
     container_name: qbittorrent
     hostname: qbittorrent.internal
     cap_add:
@@ -104,7 +104,7 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:8989/ping"]
 
   radarr:
-    image: ghcr.io/hotio/radarr:release-7.0.3.10918
+    image: ghcr.io/hotio/radarr:release-7.1.2.11103
     container_name: radarr
     environment:
       - PUID
@@ -125,7 +125,7 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:7878/ping"]
 
   prowlarr:
-    image: ghcr.io/hotio/prowlarr:release-3.1.0.5799
+    image: ghcr.io/hotio/prowlarr:release-3.2.1.5871
     container_name: prowlarr
     environment:
       - PUID
@@ -364,7 +364,7 @@ services:
   # Run manually: docker compose run --rm configarr
   # Or scheduled via cron on host
   configarr:
-    image: ghcr.io/raydak-labs/configarr:1.43.0
+    image: ghcr.io/raydak-labs/configarr:1.44.3
     container_name: configarr
     # No environment: API keys come from configarr/secrets.yml, and the weekly
     # sync (sync-configarr.yml) runs plain `docker compose run` without the env file.
@@ -393,7 +393,7 @@ services:
     restart: unless-stopped
 
   checkrr:
-    image: aetaric/checkrr:3.6.1
+    image: aetaric/checkrr:3.7.0
     container_name: checkrr
     volumes:
       - ./checkrr/checkrr.yaml:/etc/checkrr.yaml:ro
