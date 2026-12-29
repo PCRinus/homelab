@@ -17,7 +17,7 @@ The repo has a single context, so there's no `GLOSSARY-MAP.md`. Service-specific
 ├── AGENTS.md                  ← agent instructions (CLAUDE.md imports it)
 ├── docs/
 │   ├── adr/
-│   │   └── 0001-pin-server-nic-to-1gbps-with-eee-off.md
+│   │   └── 0002-connect-server-through-usb-network-adapter.md
 │   └── agents/
 │       └── domain.md          ← this file
 ├── specs/                     ← implementation plans and runbooks
@@ -42,4 +42,4 @@ Format: a `# Title` and one to three short paragraphs saying the context, the de
 
 If a change contradicts an existing ADR, say so explicitly instead of silently overriding it:
 
-> _Contradicts ADR-0001 (NIC pinned to 1 Gbps), but worth reopening because the switch is now 2.5 GbE…_
+> _Contradicts ADR-0002 (Server on a USB network adapter), but worth reopening because the switch was the faulty part…_

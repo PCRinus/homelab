@@ -1,6 +1,6 @@
 #!/bin/bash
-# Install and enable the boot reconciliation service, NAS unit hardening and
-# NIC tuning.
+# Install and enable the boot reconciliation service, NAS unit hardening, the
+# USB network adapter config and onboard NIC tuning.
 
 set -Eeuo pipefail
 
@@ -46,12 +46,21 @@ if [ -z "$install_home" ]; then
     exit 1
 fi
 
-# The NIC to pin to 1 Gbps with EEE off (docs/adr/0001). Defaults to the
-# interface of the default route; set HOMELAB_NIC_INTERFACE=none to skip.
-# Take the word after "dev": routes without a gateway ("default dev ppp0 ...")
-# put the interface in a different column.
-nic_interface="${HOMELAB_NIC_INTERFACE:-$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')}"
-if [ "$nic_interface" != "none" ] && { [ -z "$nic_interface" ] || [ ! -e "/sys/class/net/${nic_interface}" ]; }; then
+# The NIC to pin to 1 Gbps with EEE off (docs/adr/0002). Defaults to the onboard
+# one, found by its r8169 driver and not by the default route, which may be on
+# the USB adapter. Set HOMELAB_NIC_INTERFACE=none to skip.
+find_onboard_nic() {
+    local driver
+    for driver in /sys/class/net/*/device/driver; do
+        if [ "$(basename "$(readlink -f "$driver")")" = "r8169" ]; then
+            basename "${driver%/device/driver}"
+            return
+        fi
+    done
+    echo none
+}
+nic_interface="${HOMELAB_NIC_INTERFACE:-$(find_onboard_nic)}"
+if [ "$nic_interface" != "none" ] && [ ! -e "/sys/class/net/${nic_interface}" ]; then
     echo "Network interface '${nic_interface}' not found; set HOMELAB_NIC_INTERFACE (or 'none')" >&2
     exit 1
 fi
@@ -85,6 +94,13 @@ for suffix in mount automount; do
     sudo install -m 0644 "${SYSTEMD_SOURCE_DIR}/nas-mount-unit.d/override.conf" "${dropin_dir}/override.conf"
 done
 
+# Both files take effect at the next boot; the running network is left alone.
+echo "Installing USB network adapter config..."
+sudo install -m 0600 "${SYSTEMD_SOURCE_DIR}/60-homelab-usb-nic.yaml" /etc/netplan/60-homelab-usb-nic.yaml
+wait_online_dir="/etc/systemd/system/systemd-networkd-wait-online.service.d"
+sudo install -d -m 0755 "$wait_online_dir"
+sudo install -m 0644 "${SYSTEMD_SOURCE_DIR}/networkd-wait-online.service.d/20-homelab.conf" "${wait_online_dir}/20-homelab.conf"
+
 if [ "$nic_interface" != "none" ]; then
     echo "Installing homelab-nic-tuning@${nic_interface}.service..."
     sudo install -m 0644 "${SYSTEMD_SOURCE_DIR}/homelab-nic-tuning@.service" "$NIC_TUNING_DEST"
@@ -95,7 +111,7 @@ sudo systemctl enable --now homelab-reconcile.service
 # Disable tuning left enabled for any other interface (or for all of them when
 # HOMELAB_NIC_INTERFACE=none), so opting out or switching NICs takes effect.
 # Disabling only stops it from running at the next boot; the NIC keeps its
-# current settings until then (undo commands are in docs/adr/0001).
+# current settings until then (undo commands are in docs/adr/0002).
 for wants_link in /etc/systemd/system/*.wants/homelab-nic-tuning@*.service; do
     [ -e "$wants_link" ] || [ -L "$wants_link" ] || continue
     stale_unit="$(basename "$wants_link")"

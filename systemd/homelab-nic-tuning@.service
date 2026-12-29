@@ -1,5 +1,5 @@
-# Pin the server NIC to 1 Gbps and turn off Energy-Efficient Ethernet.
-# Why: docs/adr/0001-pin-server-nic-to-1gbps-with-eee-off.md
+# Pin the onboard NIC to 1 Gbps and turn off Energy-Efficient Ethernet.
+# Why: docs/adr/0002-connect-server-through-usb-network-adapter.md
 # The instance name is the interface, e.g. homelab-nic-tuning@enp46s0.service.
 # Applying it makes the link renegotiate once (a few seconds without network).
 [Unit]

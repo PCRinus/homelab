@@ -7,7 +7,7 @@ Follows "Plex Media Server.log" and posts to Discord when:
   - the transcoder logs errors (e.g. the VAAPI decoder failing on a file)
   - a video transcode runs in software (no GPU), usually a fallback after a
     hardware failure, and often slower than realtime at 4K
-  - the host NIC drops its link (carrier_changes goes up)
+  - the host NIC in use drops its link, or disappears (USB adapter)
 
 Every alert carries a snapshot of what else was happening: NIC throughput,
 qBittorrent transfer rates and active downloads, and the Plex sessions.
@@ -41,8 +41,9 @@ PLEX_TOKEN = ENV("PLEX_TOKEN", "")
 QBIT_URL = ENV("QBITTORRENT_URL", "http://qbittorrent:8080").rstrip("/")
 QBIT_USER = ENV("QBITTORRENT_USER", "")
 QBIT_PASS = ENV("QBITTORRENT_PASS", "")
-NIC_DIR = ENV("NIC_DIR", "/host-nic")
-NIC_NAME = ENV("NIC_NAME", "enp46s0")
+NIC_ROOT = ENV("NIC_ROOT", "/host-sys/class/net")
+# In order of preference; the first one with a link is the one being watched
+NIC_NAMES = [n.strip() for n in ENV("NIC_NAMES", "lan-usb0,enp46s0").split(",") if n.strip()]
 # Tried in order; the first one Discord recognises (GET -> 200) is used. A
 # deleted webhook returns 404, which would otherwise drop every alert silently.
 WEBHOOK_ENV_VARS = ("STREAM_WATCHDOG_DISCORD_WEBHOOK_URL", "GATUS_DISCORD_WEBHOOK_URL", "DISCORD_WEBHOOK_URL")
@@ -111,6 +112,7 @@ def http_json(url, timeout=5, opener=None, data=None, headers=None):
 class Context:
     def __init__(self, live):
         self.live = live
+        self.nic = self.connected_nic() or NIC_NAMES[-1]
         self.nic_samples = collections.deque(maxlen=20)  # (t, rx_bytes, tx_bytes)
         self.qbit = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         self.qbit_logged_in = False
@@ -118,12 +120,15 @@ class Context:
         self.public_ip = None
 
     # NIC ------------------------------------------------------------------
-    def _read(self, name):
+    def _read(self, name, nic=None):
         try:
-            with open(os.path.join(NIC_DIR, name)) as f:
+            with open(os.path.join(NIC_ROOT, nic or self.nic, name)) as f:
                 return f.read().strip()
         except OSError:
             return None
+
+    def connected_nic(self):
+        return next((n for n in NIC_NAMES if self._read("carrier", n) == "1"), None)
 
     def sample_nic(self):
         rx, tx = self._read("statistics/rx_bytes"), self._read("statistics/tx_bytes")
@@ -140,9 +145,11 @@ class Context:
             return None
         return (rx1 - rx0) * 8 / (t1 - t0) / 1e6, (tx1 - tx0) * 8 / (t1 - t0) / 1e6
 
-    def carrier(self):
-        c = self._read("carrier_changes")
-        return int(c) if c and c.isdigit() else None
+    def link_state(self):
+        """(ifindex, carrier_changes), or None if the NIC is gone. A USB adapter
+        that resets comes back with a new ifindex and carrier_changes near 0."""
+        index, changes = self._read("ifindex"), self._read("carrier_changes")
+        return (int(index), int(changes)) if index and changes else None
 
     # qBittorrent ------------------------------------------------------------
     def _qbit_get(self, path):
@@ -248,6 +255,7 @@ class Context:
         snap = {"load": os.getloadavg()[0]}
         rate = self.nic_rate()
         if rate:
+            snap["nic"] = self.nic
             snap["nic_rx_mbps"], snap["nic_tx_mbps"] = rate
         snap["qbit"] = self.qbittorrent()
         snap["plex"] = self.sessions()
@@ -260,7 +268,7 @@ def snapshot_fields(snap):
     fields = []
     host = [f"load {snap['load']:.1f}"]
     if "nic_rx_mbps" in snap:
-        host.append(f"NIC {NIC_NAME} rx {snap['nic_rx_mbps']:.0f} / tx {snap['nic_tx_mbps']:.0f} Mbps (of 1000)")
+        host.append(f"NIC {snap['nic']} rx {snap['nic_rx_mbps']:.0f} / tx {snap['nic_tx_mbps']:.0f} Mbps (of 1000)")
     fields.append({"name": "Host", "value": "\n".join(host), "inline": False})
     q = snap.get("qbit", {})
     if "error" in q:
@@ -644,11 +652,38 @@ def follow(path):
         time.sleep(0.5)
 
 
+def check_nic(wd, last):
+    """Alert if the watched NIC lost its link since `last`, and return its state now."""
+    ctx = wd.ctx
+    state = ctx.link_state()
+    if last is not None and state != last:
+        if state is None:
+            what = "The network adapter disappeared (unplugged, or it stopped responding)."
+        else:
+            if state[0] != last[0]:
+                what = "The network adapter reset and came back."
+            else:
+                what = f"carrier_changes went {last[1]} → {state[1]} (each drop counts twice: down + up)."
+            what += f"\nLink is now **{ctx._read('operstate')}**, speed {ctx._read('speed')} Mbps."
+        wd.notify.send(
+            f"Server NIC link dropped ({ctx.nic})",
+            f"{what}\nDuring a drop, NAS reads and the Pangolin tunnel stall; streams buffer or stop.",
+            RED, snapshot_fields(ctx.snapshot()))
+    # Follow the cable when it moves between the USB adapter and the onboard port
+    nic = ctx.connected_nic()
+    if nic and nic != ctx.nic:
+        log(f"watching NIC {nic} instead of {ctx.nic}")
+        ctx.nic = nic
+        ctx.nic_samples.clear()
+        state = ctx.link_state()
+    return state
+
+
 def run_live():
     wd = Watchdog(live=True)
-    log(f"stream-watchdog started: log={PLEX_LOG} nic={NIC_NAME} discord={'yes' if WEBHOOK else 'no'} "
+    log(f"stream-watchdog started: log={PLEX_LOG} nic={wd.ctx.nic} discord={'yes' if WEBHOOK else 'no'} "
         f"stall>={STALL_ALERT_SECONDS:.0f}s startup>={STARTUP_ALERT_SECONDS:.0f}s rebuffers>={REBUFFER_COUNT}/{REBUFFER_WINDOW_SECONDS:.0f}s")
-    carrier = wd.ctx.carrier()
+    link = wd.ctx.link_state()
     last_nic = last_metrics = 0.0
     last_log_ts, last_log_mono = time.time(), time.monotonic()
     active = False
@@ -670,18 +705,7 @@ def run_live():
         if mono - last_nic >= 5:
             last_nic = mono
             wd.ctx.sample_nic()
-            c = wd.ctx.carrier()
-            if c is not None and carrier is not None and c > carrier:
-                speed = wd.ctx._read("speed")
-                state = wd.ctx._read("operstate")
-                wd.notify.send(
-                    f"Server NIC link dropped ({NIC_NAME})",
-                    f"carrier_changes went {carrier} → {c} (each drop counts twice: down + up).\n"
-                    f"Link is now **{state}**, speed {speed} Mbps.\n"
-                    "During a drop, NAS reads and the Pangolin tunnel stall; streams buffer or stop.",
-                    RED, snapshot_fields(wd.ctx.snapshot()))
-            if c is not None:
-                carrier = c
+            link = check_nic(wd, link)
             wd.tick()
         interval = METRICS_ACTIVE_SECONDS if active else METRICS_IDLE_SECONDS
         if mono - last_metrics >= interval:
