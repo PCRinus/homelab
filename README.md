@@ -99,8 +99,8 @@ Run the installer as your normal homelab user (not via `sudo`); it requests
 privilege only for the files and systemd operations that need it.
 
 The installer writes only machine-specific paths to
-`/etc/homelab/homelab-reconcile.env`, installs the tracked unit/drop-in files,
-and enables `homelab-reconcile.service` and `homelab-nic-tuning@<nic>.service`
+`/etc/homelab/homelab-reconcile.env`, installs the tracked unit, drop-in and
+netplan files, and enables `homelab-reconcile.service` and `homelab-nic-tuning@<nic>.service`
 (see [Server NIC](#server-nic)). The reconcile service waits for the host LAN IP
 and Docker, recovers a failed NAS automount, selectively recreates containers
 with stale NAS bind mounts, repairs AdGuard's port/network wiring, and then
@@ -315,17 +315,39 @@ For a new web dashboard, add a protected Cloudflare hostname and a [Homepage car
 
 ### Server NIC
 
-The server's onboard Realtek RTL8125B kept dropping link, so it's pinned to
-1 Gbps with Energy-Efficient Ethernet off. See
-[ADR-0001](docs/adr/0001-pin-server-nic-to-1gbps-with-eee-off.md) for why.
-`homelab-nic-tuning@<nic>.service` reapplies this at boot. The installer
-picks the default-route interface; set `HOMELAB_NIC_INTERFACE` to choose
+The onboard Realtek RTL8125B (`enp46s0`) keeps dropping link, so the server
+connects through a USB 3 gigabit adapter instead, which shows up as `lan-usb0`.
+See [ADR-0002](docs/adr/0002-connect-server-through-usb-network-adapter.md) for
+why. It must use the `r8152` driver (Realtek RTL8153, e.g. TP-Link UE300; the
+UE306 has a different chip).
+
+To switch to the adapter:
+
+1. In UniFi, check that the server has the fixed IP `192.168.1.166`, and leave it
+   on the onboard NIC. The adapter uses the same address on its own.
+2. Run `./scripts/install-systemd-units.sh`. Nothing changes until the next boot.
+3. Run `sudo poweroff`. Plug the adapter into a USB 3 port, move the network
+   cable from the server to the adapter, and power on.
+4. Check it:
+
+```bash
+ip -br addr show lan-usb0                    # expect UP and 192.168.1.166/24
+cat /sys/class/net/lan-usb0/speed            # expect 1000
+ip route show default                        # expect dev lan-usb0
+```
+
+To go back, power off, move the cable to the onboard port and unplug the
+adapter. Never connect both ports at once: they use the same address.
+
+Link drop history, across reboots (`journalctl -k` only shows the current boot):
+
+```bash
+journalctl _TRANSPORT=kernel | grep -E 'enp46s0: Link is|lan-usb0: carrier|r8152'
+```
+
+The onboard NIC stays pinned to 1 Gbps with Energy-Efficient Ethernet off, as a
+fallback. `homelab-nic-tuning@<nic>.service` reapplies this at boot. The installer
+finds the onboard NIC by its driver; set `HOMELAB_NIC_INTERFACE` to choose
 another one, or `none` to skip it. Either way it disables the unit for any other
 interface. Disabling takes effect at the next boot; the undo commands in the ADR
 revert the running NIC.
-
-```bash
-ethtool enp46s0 | grep -A1 'Advertised link modes'   # expect 1000baseT/Full only
-ethtool --show-eee enp46s0 | head -2                  # expect EEE status: disabled
-journalctl -k | grep 'enp46s0: Link is'               # link drop history
-```

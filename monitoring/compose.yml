@@ -113,7 +113,8 @@ services:
     labels:
       - "dozzle.enable=true"
 
-  # Exposes host NIC link speed as HTTP endpoint for Gatus monitoring
+  # Exposes the link speed of the host NIC in use (USB adapter or onboard) as
+  # HTTP endpoint for Gatus monitoring
   # Alerts if link drops below GbE (e.g., cable issue causing auto-negotiation to FE)
   link-speed-monitor:
     image: busybox:1.38
@@ -125,14 +126,23 @@ services:
         mkdir -p /www/cgi-bin
         cat > /www/cgi-bin/speed <<'SCRIPT'
         #!/bin/sh
-        SPEED=$$(cat /host-net-speed 2>/dev/null || echo "0")
+        # First NIC with a link; same order as NIC_NAMES in stream-watchdog
+        SPEED=0
+        for NIC in lan-usb0 enp46s0; do
+          if [ "$$(cat /host-sys/class/net/$$NIC/carrier 2>/dev/null)" = "1" ]; then
+            SPEED=$$(cat /host-sys/class/net/$$NIC/speed 2>/dev/null || echo 0)
+            break
+          fi
+        done
         printf 'Content-Type: application/json\r\n\r\n'
         printf '{"speed":%s,"unit":"Mbps"}' "$$SPEED"
         SCRIPT
         chmod +x /www/cgi-bin/speed
         exec httpd -f -p 8888 -h /www
     volumes:
-      - /sys/class/net/enp46s0/speed:/host-net-speed:ro
+      # Entries in class/net are links into devices, so mount both
+      - /sys/class/net:/host-sys/class/net:ro
+      - /sys/devices:/host-sys/devices:ro
     networks:
       - media-net
     restart: unless-stopped
@@ -160,7 +170,7 @@ services:
       - STREAM_WATCHDOG_DISCORD_MENTION
       - GATUS_DISCORD_WEBHOOK_URL
       - DISCORD_WEBHOOK_URL
-      - NIC_NAME=enp46s0
+      - NIC_NAMES=lan-usb0,enp46s0 # USB adapter first, then onboard
     volumes:
       - ./stream-watchdog/watchdog.py:/app/watchdog.py:ro
       - type: bind
@@ -168,7 +178,9 @@ services:
         target: /plex-logs
         read_only: true
       - ${DOCKER_DATA}/plex/log-archive:/archive:ro
-      - /sys/class/net/enp46s0:/host-nic:ro
+      # Entries in class/net are links into devices, so mount both
+      - /sys/class/net:/host-sys/class/net:ro
+      - /sys/devices:/host-sys/devices:ro
     networks:
       - media-net
     extra_hosts:

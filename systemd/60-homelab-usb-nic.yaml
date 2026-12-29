@@ -1,0 +1,25 @@
+# Netplan config for the USB network adapter that carries the Server's LAN link.
+# Why: docs/adr/0002-connect-server-through-usb-network-adapter.md
+# Installed to /etc/netplan/ by scripts/install-systemd-units.sh and read at
+# boot. Does nothing while no adapter is plugged in.
+network:
+  version: 2
+  ethernets:
+    lan-usb0:
+      # Any adapter on the r8152 driver (Realtek RTL8153 and relatives), so a
+      # replacement works without editing a MAC address. Only plug in one.
+      match:
+        driver: r8152
+      set-name: lan-usb0
+      # Static, so AdGuard and LAN clients find the Server at the same address
+      # whichever port has the cable. Keep the UniFi fixed IP on the onboard
+      # NIC: it stops UniFi from handing the address to another device, and
+      # going back is then just moving the cable.
+      dhcp4: false
+      addresses: [192.168.1.166/24]
+      routes:
+        - to: default
+          via: 192.168.1.1
+          metric: 50 # ahead of the onboard NIC's DHCP route (100)
+      nameservers:
+        addresses: [1.1.1.1, 1.0.0.1, 8.8.8.8]
