@@ -4,7 +4,7 @@
 services:
   dozzle:
     container_name: dozzle
-    image: ghcr.io/amir20/dozzle:v11.6.4
+    image: ghcr.io/amir20/dozzle:v11.6.7
     environment:
       DOZZLE_REMOTE_AGENT: ${DOZZLE_REMOTE_AGENT:-}
     # Dozzle keeps the raw socket. tecnativa/docker-socket-proxy cuts any
